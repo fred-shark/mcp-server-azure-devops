@@ -195,12 +195,12 @@ List all pages in an Azure DevOps wiki with summary metadata.
 | `wikiId` | string | Yes | ID or name of the wiki to list pages from. |
 | `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
 | `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
-| `path` | string | No | Page path to start listing from, for example `/Docs`. Defaults to the wiki root. |
-| `recursionLevel` | integer | No | How many levels of nested pages to return below `path`, from 1 to 50. Defaults to the full tree. |
+| `path` | string | No | Return only the page at this path and the pages below it, for example `/Docs`. Defaults to the wiki root. The comparison ignores case. |
+| `recursionLevel` | integer | No | Maximum number of levels below `path` to return, from 1 to 50. A value of `1` returns `path` and its direct children. Defaults to all levels. |
 
 **Response**
 
-Returns a JSON array of `WikiPageSummary` entries sorted by `order` and `path`. The tool paginates `POST /_apis/wiki/wikis/{wikiId}/pagesbatch` using `continuationToken` with repeated-token cycle detection. Each object contains `id`, `path`, `url`, and `order`.
+Returns a JSON array of `WikiPageSummary` entries sorted by `order` and `path`. The tool paginates `POST /_apis/wiki/wikis/{wikiId}/pagesbatch` using `continuationToken` with repeated-token cycle detection. Each object contains `id`, `path`, `url`, and `order`. The `pagesbatch` endpoint has no path or depth filter, so the tool reads the full page list and then applies `path` and `recursionLevel`.
 
 ```json
 [

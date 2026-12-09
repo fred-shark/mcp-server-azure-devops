@@ -1,7 +1,12 @@
 import type { JsonSchemaObject } from '../shared/cli-utils/tool-loader.ts';
 
 export type CliOptionType =
-  'string' | 'number' | 'boolean' | 'array' | 'enum' | 'json';
+  | 'string'
+  | 'number'
+  | 'boolean'
+  | 'array'
+  | 'enum'
+  | 'json';
 
 export interface CliOption {
   /** Property name in the tool input (e.g. `projectId`). */
@@ -15,12 +20,23 @@ export interface CliOption {
   readonly choices?: string[];
   /** Converts one raw CLI value into the value the tool schema expects. */
   readonly parse?: (value: string) => unknown;
+  /** For booleans: flag that sets the property to `false` (`--no-auto-complete`). */
+  readonly negatedFlag?: string;
+  /**
+   * Hidden flag that keeps the property name as written (`--projectId`), the
+   * form the CLI accepted before flags became kebab-case.
+   */
+  readonly legacyFlag?: string;
 }
 
 type Schema = Record<string, unknown>;
 
+function isSchema(value: unknown): value is Schema {
+  return typeof value === 'object' && value !== null;
+}
+
 function asSchema(value: unknown): Schema {
-  return typeof value === 'object' && value !== null ? (value as Schema) : {};
+  return isSchema(value) ? value : {};
 }
 
 /**
@@ -71,6 +87,18 @@ function parseLoose(value: string): unknown {
   }
 }
 
+/** Parse an explicit boolean value (`true`/`false`, `1`/`0`, `yes`/`no`). */
+export function parseBoolean(value: string): boolean {
+  const normalized = value.trim().toLowerCase();
+  if (['true', '1', 'yes', 'on'].includes(normalized)) {
+    return true;
+  }
+  if (['false', '0', 'no', 'off'].includes(normalized)) {
+    return false;
+  }
+  throw new Error(`Invalid boolean: ${value}. Expected true or false.`);
+}
+
 function itemParser(items: Schema): ((value: string) => unknown) | undefined {
   const item = unwrapNullable(items);
   if (item.type === 'number' || item.type === 'integer') {
@@ -80,7 +108,7 @@ function itemParser(items: Schema): ((value: string) => unknown) | undefined {
     return undefined;
   }
   if (item.type === 'boolean') {
-    return (value) => value === 'true';
+    return parseBoolean;
   }
   return parseLoose;
 }
@@ -105,7 +133,25 @@ export function schemaPropertyToCliOption(
   requiredProperties: readonly string[] = [],
 ): CliOption {
   const schema = unwrapNullable(asSchema(rawSchema));
-  const flagBase = `--${propertyNameToFlag(propertyName)}`;
+  const option = buildCliOption(propertyName, schema, requiredProperties);
+  const flagName = propertyNameToFlag(propertyName);
+  const legacyName = propertyName.replace(/_/g, '-');
+  if (legacyName === flagName) {
+    return option;
+  }
+  return {
+    ...option,
+    legacyFlag: option.flag.replace(`--${flagName}`, `--${legacyName}`),
+  };
+}
+
+function buildCliOption(
+  propertyName: string,
+  schema: Schema,
+  requiredProperties: readonly string[],
+): CliOption {
+  const flagName = propertyNameToFlag(propertyName);
+  const flagBase = `--${flagName}`;
   const base = {
     propertyName,
     description:
@@ -137,7 +183,15 @@ export function schemaPropertyToCliOption(
     };
   }
   if (schema.type === 'boolean') {
-    return { ...base, flag: flagBase, type: 'boolean' };
+    // `--flag` or `--flag true` sets true, `--flag false` or `--no-flag` sets
+    // false, and omitting the flag leaves the property unset.
+    return {
+      ...base,
+      flag: `${flagBase} [boolean]`,
+      type: 'boolean',
+      parse: parseBoolean,
+      negatedFlag: `--no-${flagName}`,
+    };
   }
   if (schema.type === 'array') {
     return {

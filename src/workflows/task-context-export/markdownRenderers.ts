@@ -1,5 +1,6 @@
 import type { WorkItem } from '../../features/work-items/types.ts';
 import { createHash } from 'crypto';
+import { types } from 'node:util';
 import type {
   CommitArtifact,
   ExtractedLink,
@@ -98,13 +99,15 @@ export function renderWorkItemCommentsMarkdown(
   }
 
   for (const comment of artifact.comments) {
-    lines.push(`## Comment ${comment.id ?? 'unknown'}`);
-    lines.push(`- Author: ${identityToString(comment.createdBy)}`);
-    lines.push(`- Created: ${dateToString(comment.createdDate)}`);
-    lines.push(`- Modified: ${dateToString(comment.modifiedDate)}`);
-    lines.push('');
-    lines.push(htmlToMarkdown(comment.text ?? ''));
-    lines.push('');
+    lines.push(
+      `## Comment ${comment.id ?? 'unknown'}`,
+      `- Author: ${identityToString(comment.createdBy)}`,
+      `- Created: ${dateToString(comment.createdDate)}`,
+      `- Modified: ${dateToString(comment.modifiedDate)}`,
+      '',
+      htmlToMarkdown(comment.text ?? ''),
+      '',
+    );
   }
 
   return `${lines.join('\n')}\n`;
@@ -158,21 +161,23 @@ export function renderPullRequestCommentsMarkdown(comments: unknown): string {
 
   for (const thread of threads) {
     const threadRecord = asRecord(thread);
-    lines.push(`## Thread ${stringValue(threadRecord.id, 'unknown')}`);
-    lines.push(`- Status: ${stringValue(threadRecord.status, 'unknown')}`);
+    lines.push(
+      `## Thread ${stringValue(threadRecord.id, 'unknown')}`,
+      `- Status: ${stringValue(threadRecord.status, 'unknown')}`,
+    );
     const threadComments = Array.isArray(threadRecord.comments)
       ? threadRecord.comments
       : [];
     for (const comment of threadComments) {
       const commentRecord = asRecord(comment);
-      lines.push('');
-      lines.push(`### Comment ${stringValue(commentRecord.id, 'unknown')}`);
-      lines.push(`- Author: ${identityToString(commentRecord.author)}`);
       lines.push(
+        '',
+        `### Comment ${stringValue(commentRecord.id, 'unknown')}`,
+        `- Author: ${identityToString(commentRecord.author)}`,
         `- Date: ${stringValue(commentRecord.publishedDate, 'unknown')}`,
+        '',
+        stringValue(commentRecord.content, ''),
       );
-      lines.push('');
-      lines.push(stringValue(commentRecord.content, ''));
     }
     lines.push('');
   }
@@ -190,12 +195,14 @@ export function renderPullRequestChangesMarkdown(changes: unknown): string {
   }
   for (const file of files) {
     const fileRecord = asRecord(file);
-    lines.push(`## ${stringValue(fileRecord.path, 'unknown')}`);
-    lines.push('');
-    lines.push('```diff');
-    lines.push(stringValue(fileRecord.patch, ''));
-    lines.push('```');
-    lines.push('');
+    lines.push(
+      `## ${stringValue(fileRecord.path, 'unknown')}`,
+      '',
+      '```diff',
+      stringValue(fileRecord.patch, ''),
+      '```',
+      '',
+    );
   }
   return `${lines.join('\n')}\n`;
 }
@@ -240,16 +247,14 @@ export function renderCommitsMarkdown(commits: CommitArtifact[]): string {
 
   for (const commit of commits) {
     const raw = asRecord(commit.raw);
-    lines.push(`## ${commit.hash}`);
     lines.push(
+      `## ${commit.hash}`,
       `- Repository: ${commit.repositoryName ?? commit.repositoryId ?? 'Unknown'}`,
-    );
-    lines.push(`- Comment: ${stringValue(raw.comment, 'Not found')}`);
-    lines.push(`- Author: ${identityToString(raw.author)}`);
-    lines.push(
+      `- Comment: ${stringValue(raw.comment, 'Not found')}`,
+      `- Author: ${identityToString(raw.author)}`,
       `- Source Work Items: ${commit.sources.map((source) => source.sourceWorkItemId).join(', ')}`,
+      '',
     );
-    lines.push('');
   }
 
   return `${lines.join('\n')}\n`;
@@ -411,14 +416,16 @@ export function identityToString(value: unknown): string {
 }
 
 function dateToString(value: unknown): string {
-  if (value instanceof Date) {
+  if (types.isDate(value)) {
     return value.toISOString();
   }
   return stringValue(value, 'unknown');
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
 function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === 'object' && value !== null
-    ? (value as Record<string, unknown>)
-    : {};
+  return isRecord(value) ? value : {};
 }

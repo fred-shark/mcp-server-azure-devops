@@ -20,7 +20,7 @@ npm run cli -- --help
 
 ## Tool commands
 
-Each MCP tool becomes a command with its snake_case name in kebab-case, and each tool parameter becomes a kebab-case flag: `list_wiki_pages` with `wikiId` becomes `list-wiki-pages --wiki-id`. The command list always matches the tools the MCP server registers.
+Each MCP tool becomes a command with its snake_case name in kebab-case, and each tool parameter becomes a kebab-case flag: `list_wiki_pages` with `wikiId` becomes `list-wiki-pages --wiki-id`. The CLI also accepts the camelCase flags of earlier versions, such as `--wikiId`, but help shows only the kebab-case form.
 
 ```bash
 azdevops-cli get-me
@@ -28,6 +28,7 @@ azdevops-cli list-projects --output pretty
 azdevops-cli get-repository-tree --project-id MyProject --repository-id MyRepo
 azdevops-cli search-work-items --search-text "login timeout"
 azdevops-cli list-wiki-pages --wiki-id MyProject.wiki --path /Docs --recursion-level 2
+azdevops-cli merge-pull-request --pull-request-id 42 --no-auto-complete
 azdevops-cli create-work-item --work-item-type Task --title "Fix" --additional-fields '{"Microsoft.VSTS.Common.Priority":1}'
 ```
 
@@ -35,14 +36,27 @@ Flag values follow the parameter type:
 
 - **Strings and enums:** passed as-is. Enum values are checked against the allowed values.
 - **Numbers:** parsed as numbers.
-- **Booleans:** a bare flag sets `true`.
+- **Booleans:** `--flag` or `--flag true` sets `true`. `--flag false` or `--no-flag` sets `false`. Omit the flag to leave the parameter unset.
 - **Arrays:** list several values after the flag (`--work-item-refs 1 2 3`).
 - **Objects and union types:** passed as JSON.
 
-Global options:
+## Select tools
 
-- `--output json` (default) prints compact JSON, and `--output pretty` prints indented JSON. Plain-text results, such as wiki page content, print as-is.
+The CLI selects tools with the same environment variables as the MCP server:
+
+- `AZURE_DEVOPS_READ_ONLY=true` removes every write tool.
+- `AZURE_DEVOPS_TOOLSETS` limits the tools to the listed toolsets.
+- `AZURE_DEVOPS_ENABLED_TOOLS` and `AZURE_DEVOPS_DISABLED_TOOLS` allow or block single tools.
+
+A command for a removed tool does not show in help. It exits with status 1 and tells you which setting removed it. The `task-context-collect` command stays available in read-only mode because it only reads from Azure DevOps.
+
+The CLI does not offer `poll_events`. That tool reads the event buffer of a running MCP server, and each CLI run starts with an empty buffer. Call `poll_events` through the MCP server.
+
+## Output
+
+- `--output json` (default) prints compact JSON, and `--output pretty` prints indented JSON.
 - `--quiet` forces compact JSON.
+- Text results, such as wiki page content, print unchanged.
 
 Errors print as JSON to stderr, and the command exits with status 1.
 

@@ -1,10 +1,8 @@
 import path from 'path';
 import type { WebApi } from 'azure-devops-node-api';
 import { PullRequestStatus } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
-import {
-  type Comment,
-  CommentSortOrder,
-} from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
+import { CommentSortOrder } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
+import type { Comment } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
 import type { WorkItem } from '../../features/work-items/types.ts';
 import { getWorkItem as getWorkItemFeature } from '../../features/work-items/get-work-item/feature.ts';
 import { getPullRequest as getPullRequestFeature } from '../../features/pull-requests/get-pull-request/feature.ts';
@@ -187,7 +185,7 @@ export async function collectTaskContext(
     if (fullCollection) {
       fullChildren.push({ workItem: child, activity, fullCollection });
       const childClassification = classifyWorkItemRelations(child);
-      allLinks = [...allLinks, ...childClassification.links];
+      allLinks.push(...childClassification.links);
       contextReferenceRequests.push(...childClassification.contextReferenceIds);
     } else if (child.id !== undefined) {
       contextReferenceRequests.push({
@@ -344,7 +342,7 @@ export function classifyWorkItemRelations(
 }
 
 export function activityOf(workItem: WorkItem): string {
-  const raw = workItem.fields?.['Microsoft.VSTS.Common.Activity'];
+  const raw: unknown = workItem.fields?.['Microsoft.VSTS.Common.Activity'];
   return typeof raw === 'string' && raw.trim() ? raw.trim() : 'Unknown';
 }
 
@@ -383,7 +381,7 @@ async function fetchWorkItems(
   source: string,
 ): Promise<WorkItem[]> {
   const result: WorkItem[] = [];
-  for (const id of [...new Set(ids)]) {
+  for (const id of new Set(ids)) {
     try {
       result.push(await services.getWorkItem(connection, id, 'all'));
     } catch (error) {
@@ -1036,10 +1034,12 @@ function toIssue(
   };
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
 function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === 'object' && value !== null
-    ? (value as Record<string, unknown>)
-    : {};
+  return isRecord(value) ? value : {};
 }
 
 function stringFrom(value: unknown): string | undefined {

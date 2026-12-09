@@ -1,7 +1,5 @@
-import {
-  createSessionFromEnv,
-  type ToolContext,
-} from '../shared/session/azure-devops-session.ts';
+import { createSessionFromEnv } from '../shared/session/azure-devops-session.ts';
+import type { ToolContext } from '../shared/session/azure-devops-session.ts';
 
 /**
  * Create a tool session from the same environment variables the MCP server

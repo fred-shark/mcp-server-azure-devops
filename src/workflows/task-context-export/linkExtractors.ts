@@ -28,8 +28,6 @@ export function extractLinksFromWorkItem(workItem: WorkItem): ExtractedLink[] {
     const attributesText = JSON.stringify(relation.attributes ?? {});
     links.push(
       classifyUrl(url, `relation:${relationType}`, workItemId, relationType),
-    );
-    links.push(
       ...extractLinksFromText(
         attributesText,
         `relation-attributes:${relationType}`,

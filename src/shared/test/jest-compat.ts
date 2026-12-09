@@ -4,7 +4,7 @@
  * moved to `node:test`. Only the matchers those tests use are implemented.
  */
 import assert from 'node:assert/strict';
-import { isDeepStrictEqual } from 'node:util';
+import { isDeepStrictEqual, types } from 'node:util';
 
 type AnyFunction = (...args: never[]) => unknown;
 
@@ -44,7 +44,7 @@ export function fn<T extends AnyFunction = AnyFunction>(impl?: T): Mock<T> {
   mockFn.mockClear = () => {
     calls.length = 0;
   };
-  allMocks.add(mockFn as unknown as Mock);
+  allMocks.add(mockFn);
   return mockFn;
 }
 
@@ -54,11 +54,18 @@ export function clearAllMocks(): void {
   }
 }
 
-class ObjectContaining {
-  readonly expected: Record<string, unknown>;
-  constructor(expected: Record<string, unknown>) {
-    this.expected = expected;
-  }
+const OBJECT_CONTAINING = Symbol('objectContaining');
+
+interface ObjectContaining {
+  readonly [OBJECT_CONTAINING]: Record<string, unknown>;
+}
+
+function containedObject(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' &&
+    value !== null &&
+    OBJECT_CONTAINING in value
+    ? (value as ObjectContaining)[OBJECT_CONTAINING]
+    : undefined;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -66,15 +73,16 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
     typeof value === 'object' &&
     value !== null &&
     !Array.isArray(value) &&
-    !(value instanceof Date) &&
-    !(value instanceof RegExp)
+    !types.isDate(value) &&
+    !types.isRegExp(value)
   );
 }
 
 /** Jest `toEqual` semantics: recursive, ignores undefined properties. */
 function equals(actual: unknown, expected: unknown): boolean {
-  if (expected instanceof ObjectContaining) {
-    return matchesObject(actual, expected.expected);
+  const contained = containedObject(expected);
+  if (contained) {
+    return matchesObject(actual, contained);
   }
   if (Array.isArray(expected)) {
     return (
@@ -100,8 +108,9 @@ function equals(actual: unknown, expected: unknown): boolean {
 
 /** Jest `toMatchObject` semantics: expected is a recursive subset. */
 function matchesObject(actual: unknown, expected: unknown): boolean {
-  if (expected instanceof ObjectContaining) {
-    return matchesObject(actual, expected.expected);
+  const contained = containedObject(expected);
+  if (contained) {
+    return matchesObject(actual, contained);
   }
   if (Array.isArray(expected)) {
     return (
@@ -148,7 +157,7 @@ function makeMatchers(actual: unknown, negate: boolean) {
   const calls = (): unknown[][] => {
     const mockFn = actual as Partial<Mock>;
     assert.ok(mockFn.mock, 'Expected a mock function');
-    return mockFn.mock.calls as unknown[][];
+    return mockFn.mock.calls;
   };
 
   return {
@@ -253,18 +262,24 @@ function makeAsyncMatchers(
   mode: 'resolves' | 'rejects',
 ): AsyncMatchers {
   const settle = async (): Promise<unknown> => {
+    let rejected = false;
+    let value: unknown;
     try {
-      const value = await (promise as Promise<unknown>);
-      if (mode === 'rejects') {
-        assert.fail('Expected promise to reject');
-      }
-      return value;
+      value = await promise;
     } catch (error) {
-      if (mode === 'resolves') {
-        throw error;
-      }
-      return error;
+      rejected = true;
+      value = error;
     }
+    // Assert outside the try block so the failure is not caught above.
+    if (mode === 'rejects' && !rejected) {
+      assert.fail(
+        `Expected promise to reject, but it resolved with ${describeValue(value)}`,
+      );
+    }
+    if (mode === 'resolves' && rejected) {
+      throw value;
+    }
+    return value;
   };
   const proxy = {} as AsyncMatchers;
   for (const name of Object.keys(makeMatchers(undefined, false))) {
@@ -294,5 +309,7 @@ export function expect(actual: unknown) {
   };
 }
 
-expect.objectContaining = (expected: Record<string, unknown>): unknown =>
-  new ObjectContaining(expected);
+expect.objectContaining = (expected: Record<string, unknown>): unknown => {
+  const matcher: ObjectContaining = { [OBJECT_CONTAINING]: expected };
+  return matcher;
+};

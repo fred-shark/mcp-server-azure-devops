@@ -100,7 +100,9 @@ export const ListWikiPagesSchema = z.object({
     .string()
     .optional()
     .nullable()
-    .describe('The path to start listing from (default: root)'),
+    .describe(
+      'Return only the page at this path and the pages below it, for example /Docs (default: root)',
+    ),
   recursionLevel: z
     .number()
     .int()
@@ -108,7 +110,9 @@ export const ListWikiPagesSchema = z.object({
     .max(50)
     .optional()
     .nullable()
-    .describe('Recursion level for nested pages (default: full)'),
+    .describe(
+      'Maximum number of levels below path to return. A value of 1 returns path and its direct children (default: all levels)',
+    ),
 });
 
 export type ListWikiPagesOptions = z.infer<typeof ListWikiPagesSchema>;

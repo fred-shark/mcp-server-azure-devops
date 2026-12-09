@@ -169,8 +169,6 @@ export function buildListWikiPagesBatchRequest(params: {
   readonly apiVersion: string;
   readonly continuationToken?: string;
   readonly top?: number;
-  readonly path?: string;
-  readonly recursionLevel?: number;
 }) {
   return {
     method: 'POST' as const,
@@ -180,10 +178,6 @@ export function buildListWikiPagesBatchRequest(params: {
       top: params.top ?? 100,
       ...(params.continuationToken
         ? { continuationToken: params.continuationToken }
-        : {}),
-      ...(params.path ? { path: params.path } : {}),
-      ...(params.recursionLevel
-        ? { recursionLevel: params.recursionLevel }
         : {}),
     },
   };
@@ -375,14 +369,9 @@ export class WikiClient {
     };
   }
 
-  /**
-   * @param options.path - The path to start listing from (default: root)
-   * @param options.recursionLevel - Recursion level for nested pages (default: full)
-   */
   async listWikiPages(
     projectId: string,
     wikiId: string,
-    options: { path?: string; recursionLevel?: number } = {},
   ): Promise<WikiPageSummary[]> {
     const project = this.session.resolveProjectId(projectId);
     const apiVersion = await negotiateWikiApiVersion(
@@ -413,8 +402,6 @@ export class WikiClient {
         wikiId,
         apiVersion,
         continuationToken,
-        path: options.path,
-        recursionLevel: options.recursionLevel,
       });
       const response =
         await this.session.requestAzureDevOps<WikiPagesBatchResponse>({

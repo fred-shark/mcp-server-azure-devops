@@ -509,18 +509,23 @@ function renderWikiIndex(pages: WikiIndexPage[]): string {
     return `${lines.join('\n')}\n`;
   }
   for (const page of pages) {
-    lines.push(`## ${page.title}`, '');
-    lines.push(`- Path: ${page.path}`);
-    lines.push(`- File: \`${page.file}\``);
-    lines.push(`- Source: ${page.source}`);
-    lines.push(`- Source work items: ${page.sourceWorkItemIds.join(', ')}`);
-    lines.push(`- File size: ${page.fileSize}`);
-    lines.push(`- Document type: ${page.documentType}`);
-    lines.push(`- Priority: ${page.priority}`);
     lines.push(
+      `## ${page.title}`,
+      '',
+      `- Path: ${page.path}`,
+      `- File: \`${page.file}\``,
+      `- Source: ${page.source}`,
+      `- Source work items: ${page.sourceWorkItemIds.join(', ')}`,
+      `- File size: ${page.fileSize}`,
+      `- Document type: ${page.documentType}`,
+      `- Priority: ${page.priority}`,
       `- Headings: ${page.headings.slice(0, 20).join(' | ') || 'Not found'}`,
+      '',
+      '### Excerpt',
+      '',
+      page.excerpt || 'Not found',
+      '',
     );
-    lines.push('', '### Excerpt', '', page.excerpt || 'Not found', '');
     if (Object.keys(page.sectionExcerpts).length > 0) {
       lines.push('### Matched Sections', '');
       for (const [keyword, excerpt] of Object.entries(page.sectionExcerpts)) {
@@ -539,26 +544,23 @@ function renderPrIndex(items: PrIndexItem[]): string {
     return `${lines.join('\n')}\n`;
   }
   for (const pr of items) {
-    lines.push(`## PR ${pr.id}: ${pr.title}`, '');
-    lines.push(`- Repository: ${pr.repository}`);
-    lines.push(`- Status: ${pr.status}`);
-    lines.push(`- Source branch: ${pr.sourceBranch}`);
-    lines.push(`- Target branch: ${pr.targetBranch}`);
-    lines.push(`- Work items: ${pr.linkedWorkItemIds.join(', ')}`);
-    lines.push(`- Activities: ${pr.linkedActivities.join(', ')}`);
-    lines.push(`- Priority: ${pr.priority}`);
-    lines.push(`- Files changed: ${pr.changesSummary.totalChangedFiles}`);
     lines.push(
+      `## PR ${pr.id}: ${pr.title}`,
+      '',
+      `- Repository: ${pr.repository}`,
+      `- Status: ${pr.status}`,
+      `- Source branch: ${pr.sourceBranch}`,
+      `- Target branch: ${pr.targetBranch}`,
+      `- Work items: ${pr.linkedWorkItemIds.join(', ')}`,
+      `- Activities: ${pr.linkedActivities.join(', ')}`,
+      `- Priority: ${pr.priority}`,
+      `- Files changed: ${pr.changesSummary.totalChangedFiles}`,
       `- Top directories: ${pr.changesSummary.topLevelDirectories.join(', ')}`,
-    );
-    lines.push(`- Categories: ${formatRecord(pr.changesSummary.categories)}`);
-    lines.push(`- Signals: ${pr.changesSummary.signals.join(', ')}`);
-    lines.push(`- Comments: ${pr.commentsSummary.count}`);
-    lines.push(
+      `- Categories: ${formatRecord(pr.changesSummary.categories)}`,
+      `- Signals: ${pr.changesSummary.signals.join(', ')}`,
+      `- Comments: ${pr.commentsSummary.count}`,
       `- Comment statuses: ${formatRecord(pr.commentsSummary.statusCounts)}`,
-    );
-    lines.push(`- Checks: ${formatRecord(pr.checksSummary.statusCounts)}`);
-    lines.push(
+      `- Checks: ${formatRecord(pr.checksSummary.statusCounts)}`,
       '',
       '### Description Excerpt',
       '',
@@ -585,17 +587,11 @@ function renderPrIndex(items: PrIndexItem[]): string {
 
 function renderCommitsCompact(compact: CommitsCompact): string {
   const lines = ['# Commits Compact', ''];
-  lines.push(`- Total commit count: ${compact.totalCommitCount}`);
   lines.push(
+    `- Total commit count: ${compact.totalCommitCount}`,
     `- Repositories: ${compact.repositories.join(', ') || 'Not found'}`,
-  );
-  lines.push(
     `- Source work items: ${compact.sourceWorkItemIds.join(', ') || 'Not found'}`,
-  );
-  lines.push(
     `- Activities: ${compact.sourceWorkItemActivities.join(', ') || 'Not found'}`,
-  );
-  lines.push(
     `- Low-quality commit messages: ${compact.lowQualityCommitMessagesCount}`,
     '',
     '## Groups',
@@ -656,16 +652,15 @@ function renderAnalysisInput(
     lines.push('Development activity not found.');
   } else {
     for (const item of development.slice(0, 30)) {
-      lines.push(`### ${item.id}: ${item.title}`, '');
-      lines.push(`- State: ${item.state}`);
-      lines.push(`- Description: ${item.descriptionExcerpt || 'Not found'}`);
       lines.push(
+        `### ${item.id}: ${item.title}`,
+        '',
+        `- State: ${item.state}`,
+        `- Description: ${item.descriptionExcerpt || 'Not found'}`,
         `- Acceptance Criteria: ${item.acceptanceCriteriaExcerpt || 'Not found'}`,
-      );
-      lines.push(
         `- PRs: ${item.linkedPullRequestIds.join(', ') || 'Not found'}`,
+        `- Comments: ${item.commentCount}`,
       );
-      lines.push(`- Comments: ${item.commentCount}`);
       pushAnalysisCommentExcerpts(lines, item);
       lines.push('');
     }
@@ -684,15 +679,17 @@ function renderAnalysisInput(
       `- PR ${pr.id} | ${pr.repository} | ${pr.status} | ${pr.priority} | files=${pr.changesSummary.totalChangedFiles} | ${pr.title}`,
     );
   }
-  lines.push('', '## Commits Overview', '');
-  lines.push(`- Total: ${commits.totalCommitCount}`);
   lines.push(
+    '',
+    '## Commits Overview',
+    '',
+    `- Total: ${commits.totalCommitCount}`,
     `- Repositories: ${commits.repositories.join(', ') || 'Not found'}`,
-  );
-  lines.push(
     `- Activities: ${commits.sourceWorkItemActivities.join(', ') || 'Not found'}`,
+    '',
+    '## Warnings / Errors',
+    '',
   );
-  lines.push('', '## Warnings / Errors', '');
   for (const warning of manifest.warnings) {
     lines.push(`- Warning: ${truncateText(warning.message, 300)}`);
   }
@@ -702,11 +699,15 @@ function renderAnalysisInput(
   if (manifest.warnings.length === 0 && manifest.errors.length === 0) {
     lines.push('- None');
   }
-  lines.push('', '## Compact Sources', '');
-  lines.push('- `output/analysis/01-work-items-compact.md`');
-  lines.push('- `output/analysis/02-wiki-index.md`');
-  lines.push('- `output/analysis/03-pr-index.md`');
-  lines.push('- `output/analysis/04-commits-compact.md`');
+  lines.push(
+    '',
+    '## Compact Sources',
+    '',
+    '- `output/analysis/01-work-items-compact.md`',
+    '- `output/analysis/02-wiki-index.md`',
+    '- `output/analysis/03-pr-index.md`',
+    '- `output/analysis/04-commits-compact.md`',
+  );
   return `${lines.join('\n')}\n`;
 }
 
@@ -728,7 +729,9 @@ function extractWorkItemSections(text: string): {
 
 function sectionBetween(text: string, heading: string): string {
   const start = text.indexOf(heading);
-  if (start < 0) return '';
+  if (start < 0) {
+    return '';
+  }
   const afterHeading = text.slice(start + heading.length);
   const nextHeading = afterHeading.search(/\n##\s+/);
   return (
@@ -761,30 +764,31 @@ function pushWorkItem(
   item: CompactWorkItem,
   contextReference: boolean = false,
 ): void {
-  lines.push(`### ${item.id}: ${item.title}`, '');
-  lines.push(`- Type: ${item.type}`);
-  lines.push(`- State: ${item.state}`);
-  lines.push(`- Assigned To: ${item.assignedTo ?? 'Unknown'}`);
-  lines.push(`- Activity: ${item.activity ?? 'Unknown'}`);
-  lines.push(`- Source file: \`${item.sourceFile ?? ''}\``);
-  if (contextReference) {
-    lines.push(`- Relation type: ${item.relationType ?? 'Unknown'}`);
-    lines.push(`- Source work item: ${item.sourceWorkItemId ?? 'Unknown'}`);
-  }
-  lines.push(`- PRs: ${item.linkedPullRequestIds.join(', ') || 'Not found'}`);
-  lines.push(`- Commits: ${item.linkedCommitHashes.join(', ') || 'Not found'}`);
-  lines.push(`- Wiki links: ${item.linkedWikiLinks.length}`);
-  lines.push(`- Comments: ${item.commentCount}`);
   lines.push(
-    `- Comments file: ${item.commentsFile ? `\`${item.commentsFile}\`` : 'Not collected'}`,
+    `### ${item.id}: ${item.title}`,
+    '',
+    `- Type: ${item.type}`,
+    `- State: ${item.state}`,
+    `- Assigned To: ${item.assignedTo ?? 'Unknown'}`,
+    `- Activity: ${item.activity ?? 'Unknown'}`,
+    `- Source file: \`${item.sourceFile ?? ''}\``,
   );
+  if (contextReference) {
+    lines.push(
+      `- Relation type: ${item.relationType ?? 'Unknown'}`,
+      `- Source work item: ${item.sourceWorkItemId ?? 'Unknown'}`,
+    );
+  }
   lines.push(
+    `- PRs: ${item.linkedPullRequestIds.join(', ') || 'Not found'}`,
+    `- Commits: ${item.linkedCommitHashes.join(', ') || 'Not found'}`,
+    `- Wiki links: ${item.linkedWikiLinks.length}`,
+    `- Comments: ${item.commentCount}`,
+    `- Comments file: ${item.commentsFile ? `\`${item.commentsFile}\`` : 'Not collected'}`,
     '',
     '#### Description Excerpt',
     '',
     item.descriptionExcerpt || 'Not found',
-  );
-  lines.push(
     '',
     '#### Acceptance Criteria Excerpt',
     '',

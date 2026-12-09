@@ -16,29 +16,50 @@ export class CliToolError extends Error {
 
 const propertyNamesByCommand = new WeakMap<Command, Map<string, string>>();
 
-function buildOption(option: CliOption): Option {
-  const commanderOption = new Option(option.flag, option.description ?? '');
+function applyParser(commanderOption: Option, option: CliOption): void {
+  const parse = option.parse;
+  if (!parse) {
+    return;
+  }
+  commanderOption.argParser(
+    option.type === 'array'
+      ? (value: string, previous: unknown): unknown[] => {
+          const items: unknown[] = Array.isArray(previous) ? previous : [];
+          return [...items, parse(value)];
+        }
+      : (value: string) => parse(value),
+  );
+}
+
+function buildOptions(option: CliOption): Option[] {
+  const description = option.description ?? '';
+  const main = new Option(option.flag, description);
   if (option.choices) {
-    commanderOption.choices(option.choices);
+    main.choices(option.choices);
   }
-  if (option.parse) {
-    const parse = option.parse;
-    commanderOption.argParser(
-      option.type === 'array'
-        ? (value: string, previous: unknown) => [
-            ...(Array.isArray(previous) ? previous : []),
-            parse(value),
-          ]
-        : (value: string) => parse(value),
-    );
-  }
+  applyParser(main, option);
   if (option.defaultValue !== undefined && option.type !== 'json') {
-    commanderOption.default(option.defaultValue);
+    main.default(option.defaultValue);
   }
   if (option.required && option.defaultValue === undefined) {
-    commanderOption.makeOptionMandatory();
+    main.makeOptionMandatory();
   }
-  return commanderOption;
+
+  const options = [main];
+  if (option.negatedFlag) {
+    options.push(
+      new Option(option.negatedFlag, `Set ${option.propertyName} to false`),
+    );
+  }
+  if (option.legacyFlag) {
+    const legacy = new Option(option.legacyFlag, description).hideHelp();
+    if (option.choices) {
+      legacy.choices(option.choices);
+    }
+    applyParser(legacy, option);
+    options.push(legacy);
+  }
+  return options;
 }
 
 /**
@@ -49,15 +70,15 @@ export function createCommand(tool: CliToolDefinition): Command {
   const command = new Command(tool.name.replace(/_/g, '-'));
   command.description(tool.description);
 
-  const cliOptions = schemaToCliOptions(tool.inputSchema);
   const attributeToProperty = new Map<string, string>();
-  for (const cliOption of cliOptions) {
-    const commanderOption = buildOption(cliOption);
-    attributeToProperty.set(
-      commanderOption.attributeName(),
-      cliOption.propertyName,
-    );
-    command.addOption(commanderOption);
+  for (const cliOption of schemaToCliOptions(tool.inputSchema)) {
+    for (const commanderOption of buildOptions(cliOption)) {
+      attributeToProperty.set(
+        commanderOption.attributeName(),
+        cliOption.propertyName,
+      );
+      command.addOption(commanderOption);
+    }
   }
   propertyNamesByCommand.set(command, attributeToProperty);
   command.helpOption('-h, --help', 'Show help for this command');
@@ -85,8 +106,12 @@ export function toToolArgs(
 }
 
 /**
- * Execute a tool and return its result: parsed JSON when the tool returns
- * JSON text, otherwise the raw text.
+ * Execute a tool and return its result.
+ *
+ * Tools return either a value serialized by `formatToolResult` (indented JSON)
+ * or text such as wiki page content. The text is parsed back into a value only
+ * when re-serializing that value reproduces it exactly, so text results are
+ * returned unchanged (for example, a page containing `9007199254740993`).
  */
 export async function executeTool(
   tool: CliToolDefinition,
@@ -98,9 +123,19 @@ export async function executeTool(
   if (result.isError) {
     throw new CliToolError(text);
   }
+  return parseCanonicalJson(text);
+}
+
+/**
+ * Parse `text` only if it is exactly `JSON.stringify(value, null, 2)` of the
+ * parsed value; otherwise return the text unchanged.
+ */
+export function parseCanonicalJson(text: string): unknown {
+  let value: unknown;
   try {
-    return JSON.parse(text) as unknown;
+    value = JSON.parse(text);
   } catch {
     return text;
   }
+  return JSON.stringify(value, null, 2) === text ? value : text;
 }

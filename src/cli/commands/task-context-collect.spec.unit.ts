@@ -1,4 +1,6 @@
-import { resolveTaskContextArtifactIncludes } from './task-context-collect';
+import { describe, test } from 'node:test';
+import { expect } from '../../workflows/task-context-export/__test__/jest-compat.ts';
+import { resolveTaskContextArtifactIncludes } from './task-context-collect.ts';
 
 describe('task-context-collect CLI options', () => {
   test('includes comments in the default artifact set', () => {

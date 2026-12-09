@@ -1,0 +1,105 @@
+# Command Line Interface (`azdevops-cli`)
+
+<!-- doc-meta: mode=reference, audience=USER -->
+
+The package ships a second binary, `azdevops-cli`, that exposes every MCP tool as a terminal command and adds CLI-only workflows such as `task-context-collect`. It reads the same environment variables as the MCP server (`AZURE_DEVOPS_ORG_URL`, `AZURE_DEVOPS_AUTH_METHOD`, `AZURE_DEVOPS_PAT`, `AZURE_DEVOPS_DEFAULT_PROJECT`, `AZURE_DEVOPS_API_VERSION`) and loads `.env` from the current directory.
+
+## Run the CLI
+
+```bash
+# Install globally
+npm install -g @fred-shark/mcp-server-azure-devops
+azdevops-cli --help
+
+# Or run without installing
+npx -y -p @fred-shark/mcp-server-azure-devops azdevops-cli --help
+
+# From a source checkout
+npm run cli -- --help
+```
+
+## Tool commands
+
+Each MCP tool becomes a command with its snake_case name in kebab-case, and each tool parameter becomes a kebab-case flag: `list_wiki_pages` with `wikiId` becomes `list-wiki-pages --wiki-id`. The command list always matches the tools the MCP server registers.
+
+```bash
+azdevops-cli get-me
+azdevops-cli list-projects --output pretty
+azdevops-cli get-repository-tree --project-id MyProject --repository-id MyRepo
+azdevops-cli search-work-items --search-text "login timeout"
+azdevops-cli list-wiki-pages --wiki-id MyProject.wiki --path /Docs --recursion-level 2
+azdevops-cli create-work-item --work-item-type Task --title "Fix" --additional-fields '{"Microsoft.VSTS.Common.Priority":1}'
+```
+
+Flag values follow the parameter type:
+
+- **Strings and enums:** passed as-is. Enum values are checked against the allowed values.
+- **Numbers:** parsed as numbers.
+- **Booleans:** a bare flag sets `true`.
+- **Arrays:** list several values after the flag (`--work-item-refs 1 2 3`).
+- **Objects and union types:** passed as JSON.
+
+Global options:
+
+- `--output json` (default) prints compact JSON, and `--output pretty` prints indented JSON. Plain-text results, such as wiki page content, print as-is.
+- `--quiet` forces compact JSON.
+
+Errors print as JSON to stderr, and the command exits with status 1.
+
+## `task-context-collect`
+
+`task-context-collect` is a CLI-only workflow command. It does not call AI APIs and does not generate a final `summary.md`. It only collects facts and source material for a later analysis step.
+
+Minimal run:
+
+```bash
+azdevops-cli task-context-collect --work-item-id 12345
+```
+
+Full run:
+
+```bash
+azdevops-cli task-context-collect \
+  --project "MyProject" \
+  --work-item-id 12345 \
+  --out ".ai-context/tasks/12345" \
+  --include-wiki \
+  --include-prs \
+  --include-commits \
+  --include-comments \
+  --include-checks \
+  --include-raw
+```
+
+When `--project` is omitted, the command uses the configured default project. When `--out` is omitted, it writes to `.ai-context/tasks/<workItemId>`.
+
+When no artifact include flags are supplied, the command collects work item comments by default together with wiki pages, pull requests, and commits. In a selective run, pass `--include-comments` explicitly. Comments are collected for the root work item and for direct children included in full collection. Context references and children excluded by `--activity-filter` remain text-only.
+
+The evidence pack contains these files:
+
+- `manifest.json` and `README.md`
+- normalized work item markdown and comment files under `work-items/comments/`
+- raw JSON and extracted links
+- related PRs, commits, and explicitly linked wiki pages
+- `prompts/summarize-task.prompt.md`
+
+Root and direct child work items are scope items. Other linked work items are saved only as context references. The collector does not use them for recursive PR, commit, check, or comment collection.
+
+Wiki pages are downloaded only from explicit links in scope work items and in collected PR and comment text. The collector does not run text search across wiki content.
+
+The collector also prepares compact deterministic files for LLM analysis:
+
+- `output/analysis/00-inventory.md` and `.json`
+- `output/analysis/01-work-items-compact.md` and `.json`
+- `output/analysis/02-wiki-index.md` and `.json`
+- `output/analysis/03-pr-index.md` and `.json`
+- `output/analysis/04-commits-compact.md` and `.json`
+- `output/analysis/05-analysis-input.md`
+
+For Qwen or another model with limited context, pass `output/analysis/05-analysis-input.md` first. It holds bounded excerpts from recent work item comments and points to compact follow-up files. It also tells the model not to read large raw evidence files into context. Avoid loading `manifest.json`, `links/extracted-links.md`, raw JSON, full work item or PR comment files, full PR `changes.md`, large wiki pages, or `commits/commits.md` directly.
+
+Repeated runs overwrite deterministic generated files in `output/analysis/`, but preserve `output/summary.md`, `output/summary-review.md`, and user notes under `output/`.
+
+Direct child work items are grouped by their dynamic `Activity` field. Missing activity is written as `Unknown`. `--activity-filter` limits full child artifact collection to matching Activity values while still preserving excluded children as context references.
+
+For Azure DevOps Server on-premises, the command uses the same PAT authentication and configuration as the server. It records warnings when Services-only or unavailable APIs cannot be read.

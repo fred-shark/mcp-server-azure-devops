@@ -1,7 +1,7 @@
 import { access } from 'fs/promises';
 import path from 'path';
-import { Manifest } from './types';
-import { writeJsonFile, writeMarkdownFile } from './fileWriters';
+import type { Manifest } from './types.ts';
+import { writeJsonFile, writeMarkdownFile } from './fileWriters.ts';
 
 interface InventoryWorkItem {
   id?: number;

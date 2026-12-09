@@ -11,16 +11,16 @@ import {
   safeReadTextTail,
   summarizeChangedFilesFromDiffOrMarkdown,
   truncateText,
-} from './analysisUtils';
-import { writeJsonFile, writeMarkdownFile } from './fileWriters';
-import { writeCompactInventory } from './inventory';
-import {
+} from './analysisUtils.ts';
+import { writeJsonFile, writeMarkdownFile } from './fileWriters.ts';
+import { writeCompactInventory } from './inventory.ts';
+import type {
   ExtractedLink,
   Manifest,
   ManifestCommit,
   ManifestPullRequest,
   WorkItemSummary,
-} from './types';
+} from './types.ts';
 
 interface CompactWorkItem {
   id: number;

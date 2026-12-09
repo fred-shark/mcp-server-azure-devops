@@ -1,13 +1,19 @@
-import { WebApi } from 'azure-devops-node-api';
+import type { WebApi } from 'azure-devops-node-api';
 import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsError,
-} from '../../../shared/errors';
+} from '../../../shared/errors/index.ts';
+import { logError } from '../../../shared/logging.ts';
+import { mapWithConcurrency } from '../../../shared/utils/concurrency.ts';
 import {
+  PROJECT_TEAMS_LOCATION_ID,
+  resolveExpandIdentityParam,
+} from '../list-teams/feature.ts';
+import type {
   TeamProject,
   WebApiTeam,
-} from 'azure-devops-node-api/interfaces/CoreInterfaces';
-import { WorkItemField } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces';
+} from 'azure-devops-node-api/interfaces/CoreInterfaces.js';
+import type { WorkItemField } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
 
 // Type for work item type field with additional properties
 interface WorkItemTypeField extends WorkItemField {
@@ -111,8 +117,8 @@ export async function getProjectDetails(
     // Get the core API
     const coreApi = await connection.getCoreApi();
 
-    // Get the basic project information
-    const project = await coreApi.getProject(projectId);
+    // Get the project information with capabilities included so processTemplate is populated
+    const project = await coreApi.getProject(projectId, true);
 
     if (!project) {
       throw new AzureDevOpsResourceNotFoundError(
@@ -130,10 +136,21 @@ export async function getProjectDetails(
       },
     };
 
-    // If teams are requested, get them
+    // If teams are requested, pass $expandIdentity in the 5th argument slot (not $mine)
     if (includeTeams) {
-      const teams = await coreApi.getTeams(projectId, expandTeamIdentity);
-      result.teams = teams;
+      const expandIdentityParam = await resolveExpandIdentityParam(
+        coreApi,
+        expandTeamIdentity,
+        PROJECT_TEAMS_LOCATION_ID,
+      );
+      const teams = await coreApi.getTeams(
+        projectId,
+        undefined,
+        undefined,
+        undefined,
+        expandIdentityParam,
+      );
+      result.teams = teams ?? [];
     }
 
     // If process information is requested, get it
@@ -190,19 +207,30 @@ export async function getProjectDetails(
 
         // If fields are requested, get the field definitions from the API
         if (includeFields) {
+          const fallbackFields = [
+            {
+              name: 'Title',
+              referenceName: 'System.Title',
+              type: 'string',
+              required: true,
+            },
+            {
+              name: 'Description',
+              referenceName: 'System.Description',
+              type: 'html',
+              required: false,
+            },
+          ];
+
           try {
-            // Instead of getting all fields and applying them to all work item types,
-            // let's get the fields specific to each work item type
-            for (const wit of processWorkItemTypes) {
+            await mapWithConcurrency(processWorkItemTypes, 6, async (wit) => {
               try {
-                // Get fields specific to this work item type using the specialized method
                 const typeSpecificFields =
                   await workItemTrackingApi.getWorkItemTypeFieldsWithReferences(
                     projectId,
                     wit.name,
                   );
 
-                // Map the fields to our format
                 wit.fields = typeSpecificFields.map(
                   (field: WorkItemTypeField) => ({
                     name: field.name || 'Unknown',
@@ -215,47 +243,27 @@ export async function getProjectDetails(
                   }),
                 );
               } catch (typeFieldError) {
-                console.error(
-                  `Error fetching fields for work item type ${wit.name}:`,
-                  typeFieldError,
+                logError(
+                  `Error fetching fields for work item type ${wit.name}: ${
+                    typeFieldError instanceof Error
+                      ? typeFieldError.message
+                      : String(typeFieldError)
+                  }`,
                 );
-
-                // Fallback to basic fields
-                wit.fields = [
-                  {
-                    name: 'Title',
-                    referenceName: 'System.Title',
-                    type: 'string',
-                    required: true,
-                  },
-                  {
-                    name: 'Description',
-                    referenceName: 'System.Description',
-                    type: 'html',
-                    required: false,
-                  },
-                ];
+                wit.fields = fallbackFields.map((field) => ({ ...field }));
               }
-            }
+            });
           } catch (fieldError) {
-            console.error('Error in field processing:', fieldError);
+            logError(
+              `Error in field processing: ${
+                fieldError instanceof Error
+                  ? fieldError.message
+                  : String(fieldError)
+              }`,
+            );
 
-            // Fallback to default fields if API call fails
             processWorkItemTypes.forEach((wit) => {
-              wit.fields = [
-                {
-                  name: 'Title',
-                  referenceName: 'System.Title',
-                  type: 'string',
-                  required: true,
-                },
-                {
-                  name: 'Description',
-                  referenceName: 'System.Description',
-                  type: 'html',
-                  required: false,
-                },
-              ];
+              wit.fields = fallbackFields.map((field) => ({ ...field }));
             });
           }
         }

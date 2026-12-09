@@ -1,25 +1,24 @@
 import path from 'path';
-import { WebApi } from 'azure-devops-node-api';
-import { PullRequestStatus } from 'azure-devops-node-api/interfaces/GitInterfaces';
+import type { WebApi } from 'azure-devops-node-api';
+import { PullRequestStatus } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import {
-  Comment,
+  type Comment,
   CommentSortOrder,
-} from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces';
-import { WorkItem } from '../../features/work-items';
-import { getWorkItem } from '../../features/work-items/get-work-item/feature';
-import {
-  getPullRequest,
-  getPullRequestChanges,
-  getPullRequestChecks,
-  getPullRequestComments,
-} from '../../features/pull-requests';
-import { getWikiPage, listWikiPages } from '../../features/wikis';
-import type { WikiPageSummary } from '../../features/wikis/list-wiki-pages/feature';
+} from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
+import type { WorkItem } from '../../features/work-items/types.ts';
+import { getWorkItem as getWorkItemFeature } from '../../features/work-items/get-work-item/feature.ts';
+import { getPullRequest as getPullRequestFeature } from '../../features/pull-requests/get-pull-request/feature.ts';
+import { getPullRequestChanges as getPullRequestChangesFeature } from '../../features/pull-requests/get-pull-request-changes/feature.ts';
+import { getPullRequestChecks as getPullRequestChecksFeature } from '../../features/pull-requests/get-pull-request-checks/feature.ts';
+import { getPullRequestComments as getPullRequestCommentsFeature } from '../../features/pull-requests/get-pull-request-comments/feature.ts';
+import { getWikiPage as getWikiPageFeature } from '../../features/wikis/get-wiki-page/feature.ts';
+import { listWikiPages as listWikiPagesFeature } from '../../features/wikis/list-wiki-pages/feature.ts';
+import type { WikiPageSummary } from '../../features/wikis/list-wiki-pages/feature.ts';
 import {
   buildManifest,
   createWorkItemSummary,
   workItemMarkdownFile,
-} from './manifest';
+} from './manifest.ts';
 import {
   compactWorkItemType,
   fieldString,
@@ -27,7 +26,7 @@ import {
   renderWorkItemCommentsMarkdown,
   safeBoundedFileName,
   safeFileName,
-} from './markdownRenderers';
+} from './markdownRenderers.ts';
 import {
   resetOutputDirectory,
   writeCommits,
@@ -37,13 +36,13 @@ import {
   writeMarkdownFile,
   writePullRequests,
   writeWiki,
-} from './fileWriters';
+} from './fileWriters.ts';
 import {
   extractLinksFromText,
   extractLinksFromWorkItem,
-} from './linkExtractors';
-import { writeCompactAnalysisPack } from './compactAnalysis';
-import {
+} from './linkExtractors.ts';
+import { writeCompactAnalysisPack } from './compactAnalysis.ts';
+import type {
   ArtifactSource,
   ClassifiedWorkItems,
   CollectionIssue,
@@ -56,7 +55,46 @@ import {
   WorkItemSummary,
   WorkItemCommentsArtifact,
   WorkItemWithActivity,
-} from './types';
+} from './types.ts';
+
+/**
+ * Azure DevOps feature calls used by the collector. Replaceable in unit tests
+ * via `overrideTaskContextServices`.
+ */
+export interface TaskContextServices {
+  getWorkItem: typeof getWorkItemFeature;
+  getPullRequest: typeof getPullRequestFeature;
+  getPullRequestChanges: typeof getPullRequestChangesFeature;
+  getPullRequestChecks: typeof getPullRequestChecksFeature;
+  getPullRequestComments: typeof getPullRequestCommentsFeature;
+  getWikiPage: typeof getWikiPageFeature;
+  listWikiPages: typeof listWikiPagesFeature;
+}
+
+const defaultTaskContextServices: TaskContextServices = {
+  getWorkItem: getWorkItemFeature,
+  getPullRequest: getPullRequestFeature,
+  getPullRequestChanges: getPullRequestChangesFeature,
+  getPullRequestChecks: getPullRequestChecksFeature,
+  getPullRequestComments: getPullRequestCommentsFeature,
+  getWikiPage: getWikiPageFeature,
+  listWikiPages: listWikiPagesFeature,
+};
+
+let services: TaskContextServices = defaultTaskContextServices;
+
+/**
+ * Replace collector services (unit tests only). Returns a function that
+ * restores the real implementations.
+ */
+export function overrideTaskContextServices(
+  overrides: Partial<TaskContextServices>,
+): () => void {
+  services = { ...defaultTaskContextServices, ...overrides };
+  return () => {
+    services = defaultTaskContextServices;
+  };
+}
 
 const CHILD_RELATION = 'System.LinkTypes.Hierarchy-Forward';
 const PARENT_RELATION = 'System.LinkTypes.Hierarchy-Reverse';
@@ -71,7 +109,7 @@ export async function collectTaskContext(
   const generatedAt = new Date().toISOString();
   const outputDir = path.resolve(options.outputDir);
 
-  const rootWorkItem = await getWorkItem(
+  const rootWorkItem = await services.getWorkItem(
     options.connection,
     options.workItemId,
     'all',
@@ -347,7 +385,7 @@ async function fetchWorkItems(
   const result: WorkItem[] = [];
   for (const id of [...new Set(ids)]) {
     try {
-      result.push(await getWorkItem(connection, id, 'all'));
+      result.push(await services.getWorkItem(connection, id, 'all'));
     } catch (error) {
       warnings.push(toIssue(`Failed to fetch work item ${id}`, source, error));
     }
@@ -365,7 +403,11 @@ async function collectContextReferences(
   const summaries: WorkItemSummary[] = [];
   for (const request of dedupeReferenceRequests(requests)) {
     try {
-      const workItem = await getWorkItem(connection, request.id, 'all');
+      const workItem = await services.getWorkItem(
+        connection,
+        request.id,
+        'all',
+      );
       if (isRemovedWorkItem(workItem)) {
         warnings.push(skippedRemovedWorkItemIssue(workItem, request.id));
         continue;
@@ -555,7 +597,7 @@ async function collectPullRequests(
             link.pullRequestId ?? 0,
             options.project,
           )
-        : await getPullRequest(options.connection, {
+        : await services.getPullRequest(options.connection, {
             projectId: options.project,
             pullRequestId: link.pullRequestId ?? 0,
           });
@@ -581,7 +623,7 @@ async function collectPullRequests(
       if (options.includeComments && repositoryId) {
         artifact.comments = await tryOptional(
           () =>
-            getPullRequestComments(
+            services.getPullRequestComments(
               options.connection,
               options.project,
               repositoryId,
@@ -601,7 +643,7 @@ async function collectPullRequests(
       if (repositoryId) {
         artifact.changes = await tryOptional(
           () =>
-            getPullRequestChanges(options.connection, {
+            services.getPullRequestChanges(options.connection, {
               projectId: options.project,
               repositoryId,
               pullRequestId: artifact.id,
@@ -615,7 +657,7 @@ async function collectPullRequests(
       if (options.includeChecks && repositoryId) {
         artifact.checks = await tryOptional(
           () =>
-            getPullRequestChecks(options.connection, {
+            services.getPullRequestChecks(options.connection, {
               projectId: options.project,
               repositoryId,
               pullRequestId: artifact.id,
@@ -782,12 +824,16 @@ async function addWikiArtifact(
     return;
   }
   try {
-    const content = await getWikiPage({
-      organizationId: link?.wikiOrganizationId ?? options.organizationId ?? '',
-      projectId: link?.wikiProjectId ?? options.project,
-      wikiId,
-      pagePath,
-    });
+    const content = await services.getWikiPage(
+      {
+        organizationId:
+          link?.wikiOrganizationId ?? options.organizationId ?? '',
+        projectId: link?.wikiProjectId ?? options.project,
+        wikiId,
+        pagePath,
+      },
+      options.ctx,
+    );
     byKey.set(key, {
       key,
       title: pagePath.split('/').filter(Boolean).at(-1) ?? wikiId,
@@ -828,6 +874,7 @@ async function resolveWikiPagePath(
   try {
     const pages = await getCachedWikiPages(
       pageListCache,
+      options.ctx,
       organizationId,
       projectId,
       link.wikiId,
@@ -855,6 +902,7 @@ async function resolveWikiPagePath(
 
 function getCachedWikiPages(
   cache: WikiPageListCache,
+  ctx: TaskContextCollectOptions['ctx'],
   organizationId: string | undefined,
   projectId: string,
   wikiId: string,
@@ -862,11 +910,14 @@ function getCachedWikiPages(
   const cacheKey = JSON.stringify([organizationId ?? '', projectId, wikiId]);
   let pages = cache.get(cacheKey);
   if (!pages) {
-    pages = listWikiPages({
-      organizationId,
-      projectId,
-      wikiId,
-    });
+    pages = services.listWikiPages(
+      {
+        organizationId,
+        projectId,
+        wikiId,
+      },
+      ctx,
+    );
     cache.set(cacheKey, pages);
   }
   return pages;

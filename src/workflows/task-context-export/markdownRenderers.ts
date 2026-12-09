@@ -1,13 +1,13 @@
-import { WorkItem } from '../../features/work-items';
+import type { WorkItem } from '../../features/work-items/types.ts';
 import { createHash } from 'crypto';
-import {
+import type {
   CommitArtifact,
   ExtractedLink,
   Manifest,
   PullRequestArtifact,
   WikiArtifact,
   WorkItemCommentsArtifact,
-} from './types';
+} from './types.ts';
 
 export function safeFileName(value: string): string {
   const normalized = value

@@ -1,34 +1,99 @@
 name: CI
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
-  build:
+  changes:
     runs-on: ubuntu-latest
-    environment: external-pr-check
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            code:
+              - '**'
+              - '!**/*.md'
+              - '!.agents/**'
+              - '!skills-lock.json'
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Use Node 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - name: Install Dependencies
+        run: npm ci
+      - name: Documentation Integrity Checks
+        run: npm run docs:check
+
+  test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['24', '26']
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - name: Use Node ${{ matrix.node-version }}
+        uses: actions/setup-node@v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
-      - name: Use latest Node LTS
-        uses: actions/setup-node@v4
-        with:
-          node-version: 'lts/*'
+          node-version: ${{ matrix.node-version }}
+          cache: 'npm'
       - name: Install Dependencies
-        run: npm install
+        run: npm ci
+      - name: Security Audit
+        run: npm audit --audit-level=moderate
+      - name: Format Check
+        run: npm run format:check
       - name: Lint
         run: npm run lint
       - name: Build
         run: npm run build
-      - name: Unit Tests
-        run: npm run test:unit
+      - name: Typecheck Tests
+        run: npm run typecheck:tests
+      - name: Unit Tests & Coverage
+        run: npm run test:coverage
+      - name: On-Prem Compatibility Matrix
+        run: npm run test:matrix
+      - name: Offline E2E Suite
+        run: npm run test:e2e:offline
+
+  integration:
+    needs: [changes, test]
+    if: needs.changes.outputs.code == 'true' && !github.event.pull_request.head.repo.fork && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    environment: external-pr-check
+    concurrency:
+      group: ado-integration-tests
+      cancel-in-progress: false
+
+    steps:
+      - uses: actions/checkout@v7
+      - name: Use Node 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - name: Install Dependencies
+        run: npm ci
+      - name: Build
+        run: npm run build
       - name: Integration Tests
         run: npm run test:int
         env:
@@ -47,3 +112,36 @@ jobs:
           AZURE_DEVOPS_DEFAULT_PROJECT: ${{ secrets.AZURE_DEVOPS_DEFAULT_PROJECT }}
           AZURE_DEVOPS_DEFAULT_REPOSITORY: eShopOnWeb
           AZURE_DEVOPS_AUTH_METHOD: pat
+
+  build:
+    needs: [changes, docs, test, integration]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pass or skip CI
+        run: |
+          if [[ "${{ needs.changes.result }}" != "success" ]]; then
+            echo "CI failed (changes: ${{ needs.changes.result }})"
+            exit 1
+          fi
+          if [[ "${{ needs.docs.result }}" != "success" ]]; then
+            echo "CI failed (docs: ${{ needs.docs.result }})"
+            exit 1
+          fi
+          if [[ "${{ needs.changes.outputs.code }}" != "true" ]]; then
+            echo "Docs or metadata-only change; docs checks passed."
+            exit 0
+          fi
+          if [[ "${{ github.event.pull_request.head.repo.fork }}" == "true" || "${{ github.actor }}" == "dependabot[bot]" ]]; then
+            if [[ "${{ needs.test.result }}" == "success" ]]; then
+              echo "Offline CI passed; skipping secret-backed integration tests for fork or Dependabot PR."
+              exit 0
+            fi
+            echo "CI failed (test: ${{ needs.test.result }})"
+            exit 1
+          fi
+          if [[ "${{ needs.test.result }}" == "success" && "${{ needs.integration.result }}" == "success" ]]; then
+            exit 0
+          fi
+          echo "CI failed (test: ${{ needs.test.result }}, integration: ${{ needs.integration.result }})"
+          exit 1

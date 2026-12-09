@@ -1,5 +1,6 @@
-import { WorkItem } from '../../features/work-items';
-import { PullRequestStatus } from 'azure-devops-node-api/interfaces/GitInterfaces';
+import { afterEach, beforeEach, describe, test } from 'node:test';
+import type { WorkItem } from '../../features/work-items/types.ts';
+import { PullRequestStatus } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import os from 'os';
 import path from 'path';
@@ -9,8 +10,8 @@ import {
   detectDocumentType,
   safeReadTextExcerpt,
   summarizeChangedFilesFromDiffOrMarkdown,
-} from './analysisUtils';
-import { writeCompactAnalysisPack } from './compactAnalysis';
+} from './analysisUtils.ts';
+import { writeCompactAnalysisPack } from './compactAnalysis.ts';
 import {
   activityOf,
   classifyWorkItemRelations,
@@ -18,27 +19,23 @@ import {
   collectWikiPages,
   defaultOutputDir,
   isRemovedWorkItem,
+  overrideTaskContextServices,
   shouldCollectPullRequest,
-} from './collectTaskContext';
-import { getWorkItem } from '../../features/work-items/get-work-item/feature';
-import {
-  getPullRequest,
-  getPullRequestChanges,
-  getPullRequestChecks,
-  getPullRequestComments,
-} from '../../features/pull-requests';
-import { getWikiPage, listWikiPages } from '../../features/wikis';
-import { resetOutputDirectory, writeCommits } from './fileWriters';
-import { buildCompactInventory, writeCompactInventory } from './inventory';
-import { extractLinksFromText } from './linkExtractors';
-import { buildManifest, createWorkItemSummary } from './manifest';
+} from './collectTaskContext.ts';
+import type { TaskContextServices } from './collectTaskContext.ts';
+import { clearAllMocks, expect, fn } from './__test__/jest-compat.ts';
+import type { Mock } from './__test__/jest-compat.ts';
+import { resetOutputDirectory, writeCommits } from './fileWriters.ts';
+import { buildCompactInventory, writeCompactInventory } from './inventory.ts';
+import { extractLinksFromText } from './linkExtractors.ts';
+import { buildManifest, createWorkItemSummary } from './manifest.ts';
 import {
   renderWorkItemCommentsMarkdown,
   renderWorkItemMarkdown,
   safeBoundedFileName,
   safeFileName,
-} from './markdownRenderers';
-import {
+} from './markdownRenderers.ts';
+import type {
   CollectionIssue,
   CommitArtifact,
   ExtractedLink,
@@ -46,36 +43,54 @@ import {
   TaskContextCollectOptions,
   WikiArtifact,
   WorkItemWithActivity,
-} from './types';
-
-jest.mock('../../features/wikis');
-jest.mock('../../features/work-items/get-work-item/feature');
-jest.mock('../../features/pull-requests');
+} from './types.ts';
 
 describe('task context export workflow units', () => {
-  const mockedGetWorkItem = getWorkItem as jest.MockedFunction<
-    typeof getWorkItem
+  const mockedGetWorkItem = fn() as Mock<TaskContextServices['getWorkItem']>;
+  const mockedGetPullRequest = fn() as Mock<
+    TaskContextServices['getPullRequest']
   >;
-  const mockedGetPullRequest = getPullRequest as jest.MockedFunction<
-    typeof getPullRequest
+  const mockedGetPullRequestChanges = fn() as Mock<
+    TaskContextServices['getPullRequestChanges']
   >;
-  const mockedGetPullRequestChanges =
-    getPullRequestChanges as jest.MockedFunction<typeof getPullRequestChanges>;
-  const mockedGetPullRequestChecks =
-    getPullRequestChecks as jest.MockedFunction<typeof getPullRequestChecks>;
-  const mockedGetPullRequestComments =
-    getPullRequestComments as jest.MockedFunction<
-      typeof getPullRequestComments
-    >;
-  const mockedGetWikiPage = getWikiPage as jest.MockedFunction<
-    typeof getWikiPage
+  const mockedGetPullRequestChecks = fn() as Mock<
+    TaskContextServices['getPullRequestChecks']
   >;
-  const mockedListWikiPages = listWikiPages as jest.MockedFunction<
-    typeof listWikiPages
+  const mockedGetPullRequestComments = fn() as Mock<
+    TaskContextServices['getPullRequestComments']
   >;
+  const mockedGetWikiPage = fn() as Mock<TaskContextServices['getWikiPage']>;
+  const mockedListWikiPages = fn() as Mock<
+    TaskContextServices['listWikiPages']
+  >;
+  let restoreServices: () => void = () => undefined;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    clearAllMocks();
+    for (const mockFn of [
+      mockedGetWorkItem,
+      mockedGetPullRequest,
+      mockedGetPullRequestChanges,
+      mockedGetPullRequestChecks,
+      mockedGetPullRequestComments,
+      mockedGetWikiPage,
+      mockedListWikiPages,
+    ]) {
+      (mockFn as unknown as Mock).mockImplementation(() => undefined);
+    }
+    restoreServices = overrideTaskContextServices({
+      getWorkItem: mockedGetWorkItem,
+      getPullRequest: mockedGetPullRequest,
+      getPullRequestChanges: mockedGetPullRequestChanges,
+      getPullRequestChecks: mockedGetPullRequestChecks,
+      getPullRequestComments: mockedGetPullRequestComments,
+      getWikiPage: mockedGetWikiPage,
+      listWikiPages: mockedListWikiPages,
+    });
+  });
+
+  afterEach(() => {
+    restoreServices();
   });
 
   test('extracts Azure DevOps pull request, commit, wiki, and external links', () => {
@@ -290,15 +305,19 @@ describe('task context export workflow units', () => {
           isDraft: options.pullRequestId === 13,
         };
         return pullRequest as unknown as Awaited<
-          ReturnType<typeof getPullRequest>
+          ReturnType<TaskContextServices['getPullRequest']>
         >;
       });
       mockedGetPullRequestChanges.mockResolvedValue({
         files: [],
-      } as unknown as Awaited<ReturnType<typeof getPullRequestChanges>>);
+      } as unknown as Awaited<
+        ReturnType<TaskContextServices['getPullRequestChanges']>
+      >);
       mockedGetPullRequestComments.mockResolvedValue([]);
       mockedGetPullRequestChecks.mockResolvedValue(
-        {} as unknown as Awaited<ReturnType<typeof getPullRequestChecks>>,
+        {} as unknown as Awaited<
+          ReturnType<TaskContextServices['getPullRequestChecks']>
+        >,
       );
 
       const manifest = await collectTaskContext({
@@ -363,11 +382,14 @@ describe('task context export workflow units', () => {
     );
 
     expect(mockedListWikiPages).toHaveBeenCalledTimes(1);
-    expect(mockedListWikiPages).toHaveBeenCalledWith({
-      organizationId: undefined,
-      projectId: 'Project',
-      wikiId: 'wiki',
-    });
+    expect(mockedListWikiPages).toHaveBeenCalledWith(
+      {
+        organizationId: undefined,
+        projectId: 'Project',
+        wikiId: 'wiki',
+      },
+      undefined,
+    );
     expect(artifacts.map((artifact) => artifact.path)).toEqual([
       '/Docs/One',
       '/Docs/Two',
@@ -463,7 +485,7 @@ describe('task context export workflow units', () => {
         return item;
       });
 
-      const getComments = jest.fn(
+      const getComments = fn(
         async (
           _project: string,
           workItemId: number,
@@ -508,8 +530,8 @@ describe('task context export workflow units', () => {
       );
       const connection = {
         serverUrl: 'https://dev.azure.com/org',
-        getGitApi: jest.fn().mockResolvedValue({}),
-        getWorkItemTrackingApi: jest.fn().mockResolvedValue({ getComments }),
+        getGitApi: fn().mockResolvedValue({}),
+        getWorkItemTrackingApi: fn().mockResolvedValue({ getComments }),
       } as unknown as TaskContextCollectOptions['connection'];
 
       const manifest = await collectTaskContext({
@@ -573,9 +595,9 @@ describe('task context export workflow units', () => {
       mockedGetWorkItem.mockResolvedValue(createWorkItem(123));
       const connection = {
         serverUrl: 'https://server/tfs/collection',
-        getGitApi: jest.fn().mockResolvedValue({}),
-        getWorkItemTrackingApi: jest.fn().mockResolvedValue({
-          getComments: jest.fn().mockRejectedValue(new Error('Unsupported')),
+        getGitApi: fn().mockResolvedValue({}),
+        getWorkItemTrackingApi: fn().mockResolvedValue({
+          getComments: fn().mockRejectedValue(new Error('Unsupported')),
         }),
       } as unknown as TaskContextCollectOptions['connection'];
 
@@ -1090,9 +1112,9 @@ function taskContextOptions(): TaskContextCollectOptions {
 function taskContextConnection(): TaskContextCollectOptions['connection'] {
   return {
     serverUrl: 'https://dev.azure.com/org',
-    getGitApi: jest.fn().mockResolvedValue({}),
-    getWorkItemTrackingApi: jest.fn().mockResolvedValue({
-      getComments: jest.fn().mockResolvedValue([]),
+    getGitApi: fn().mockResolvedValue({}),
+    getWorkItemTrackingApi: fn().mockResolvedValue({
+      getComments: fn().mockResolvedValue([]),
     }),
   } as unknown as TaskContextCollectOptions['connection'];
 }

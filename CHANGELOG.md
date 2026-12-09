@@ -2,6 +2,179 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.2.6](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.5...mcp-server-azure-devops-v0.2.6) (2026-12-09)
+
+
+### Bug Fixes
+
+* **cli:** align PAT scopes with audited REST endpoints across all 13 toolsets ([#462](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/462)) ([656c7e3](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/656c7e3c9c0798d4bfedb7272f70e8a179f508bc))
+
+## [0.2.5](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.4...mcp-server-azure-devops-v0.2.5) (2026-12-08)
+
+
+### Features
+
+* **cli:** add tailored PAT scope guidance to init and expand doctor checks ([#460](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/460)) ([16afeb3](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/16afeb3f6c8fb3ed532e2f35c45b8940c56ebffe))
+
+## [0.2.4](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.3...mcp-server-azure-devops-v0.2.4) (2026-12-06)
+
+
+### Performance Improvements
+
+* accelerate test suites, CLI startup, bundle size, and hot paths ([#456](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/456)) ([0daec89](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/0daec89c11b337c70901132ae5c1292f5f86f95c))
+
+## [0.2.3](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.2...mcp-server-azure-devops-v0.2.3) (2026-12-06)
+
+
+### Bug Fixes
+
+* **analytics:** harden EDMX quoted tags, OData batch boundaries, and quote balance ([#447](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/447)) ([09e73c9](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/09e73c953c678c347cdbe35c5bc5fee767314528))
+* **http:** harden mid-body timeouts, truncated JSON, and slowloris drain with netem suite ([#448](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/448)) ([62c7372](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/62c7372c8617d00293e19a82791d90fb243f05c2))
+* **http:** harden Retry-After bounds, polling abort/hydration, wiki ETags, and session delete race ([#454](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/454)) ([0aba1c9](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/0aba1c989596956ba1b2c5f0e1710a981cf3858d))
+* **openapi:** align test plans, identity, work items, search, repos, and pipelines with M279 ([#452](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/452)) ([b82680b](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/b82680bac036d83142890b16347a69379fcedd83))
+* **pipelines:** align timeline, runs, and api-version negotiation with M279 OpenAPI ([#445](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/445)) ([90634f7](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/90634f7a143422187f5f8ff9b35e4afee8144924))
+* **pull-requests:** align pull request and project calls with M279 OpenAPI contracts ([#451](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/451)) ([d236315](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/d23631531b7ea60eae56e064109c9bab1bbca0a8))
+* **repositories:** allow empty string replace in create_commit schema ([#443](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/443)) ([aee4afa](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/aee4afacf0b10c5a3db998c31775d8b219022967))
+* **repositories:** prevent headerless patch file deletion and compose multi-edits in create_commit ([#449](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/449)) ([49015c1](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/49015c1f4896ffa09961e8807c55fdee2fb429b6))
+* **shared:** harden auth, events, URIs, and utils against Hegel Round 2 counterexamples ([#453](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/453)) ([beff0ae](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/beff0ae2121f1628caa55b77e0999ca3cb81d127))
+* **transport:** harden rate-limiter LRU, loopback host, proxy port, and event store ([#446](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/446)) ([fcef505](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/fcef505c3d8bf163c067e9c38451fd203bb3a5f0))
+
+## [0.2.2](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.1...mcp-server-azure-devops-v0.2.2) (2026-12-05)
+
+
+### Features
+
+* **cli:** add init and doctor setup wizard, --config loading, and concise README ([#441](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/441)) ([b941a8b](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/b941a8b4230422f725c03b1571f1afa60215fbfe))
+
+## [0.2.1](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.0...mcp-server-azure-devops-v0.2.1) (2026-12-04)
+
+
+### Features
+
+* **auth:** entra-obo per-user authentication for the HTTP transport ([#429](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/429)) ([8849857](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/8849857b42bb44d3d25b31472d6fdc2bddd875fd))
+
+
+### Bug Fixes
+
+* **ci:** run offline CI on fork PRs and patch cross-spawn ([#430](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/430)) ([77cc8cb](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/77cc8cb890f72ad7c8803c277a98f4d9a75468d4))
+* **ci:** use validated RELEASE_PAT in Release Please so release PRs run CI ([#433](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/433)) ([a3bd970](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/a3bd9700c98b1351ad65b82aa746202106a79183))
+* **http:** accept CIDR ranges in trusted proxies ([#428](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/428)) ([72e448c](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/72e448cd31672157c843985521bf8f6b3728077e))
+
+## [0.2.0](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.1.56...mcp-server-azure-devops-v0.2.0) (2026-11-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* Minimum Node.js runtime raised to >=24.0.0 (Node 24 LTS & Node 26 LTS).
+
+### Features
+
+* v0.2.0 — Node 24/26 native runtime, Spotlighting, ToolAnnotations, Tier 2 tools, OData Analytics, Streamable HTTP & MCP Events ([#424](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/424)) ([5739eeb](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/5739eeb1cadbf6ba25f54517782f1b75acbacb3e))
+
+## [0.1.56](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.1.55...mcp-server-azure-devops-v0.1.56) (2026-11-22)
+
+
+### Features
+
+* **pipelines:** reference pipelines and runs by name and build number ([#422](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/422)) ([907f6e5](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/907f6e5d18317c7362e2f02a592477b6143b62fb)), closes [#398](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/398)
+
+
+### Bug Fixes
+
+* **lint:** enable all remaining Cloudflare TypeScript safety rules ([#420](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/420)) ([30d60fc](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/30d60fc323adbe2fc0cd6eaaeae19d60cd20d946))
+
+## [0.1.55](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.1.54...mcp-server-azure-devops-v0.1.55) (2026-11-22)
+
+
+### Features
+
+* add toolset filtering, tool allow/deny lists, and read-only mode ([#417](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/417)) ([4047ca3](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/4047ca30fa6b1b9c74ca5eff196e302e28c3a053))
+* **pull-requests:** add merge_pull_request tool ([#416](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/416)) ([50b2487](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/50b2487448dc06788bb8c9f9570c42c3ef08d664))
+* **test-plans:** add Test Plans, Test Suites, and Test Case authoring tools ([#418](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/418)) ([22e0c1f](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/22e0c1f2b09995f55bb9e3eb66b00af200b20dbd))
+* **work-items:** add optional descriptionFormat markdown support ([#414](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/414)) ([d66195e](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/d66195e1610835c3e8048bf4324e8ece687ba222))
+
+
+### Bug Fixes
+
+* address PR [#414](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/414) review feedback and fix E2E auth warning check ([#415](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/415)) ([cd87616](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/cd87616859b2b9ed865c3f31a17da012022182a4))
+* **organizations:** redact auth headers in errors and warn on single-org PAT in int test ([#413](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/413)) ([5205213](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/52052132cbfae3716ba8a32d3cab715a976a4743))
+* serialize CI integration runs and format org auth errors ([#412](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/412)) ([0b740c3](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/0b740c3575fa5e6c17d173ff55460242cc15611f))
+* **wiki:** do not pre-encode page path in createPage/updatePage ([#404](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/404)) ([812fc63](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/812fc631f64a0eb6e16fe00d49eb225e4ba44931))
+
+## [0.1.54](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.1.53...mcp-server-azure-devops-v0.1.54) (2026-11-02)
+
+
+### Bug Fixes
+
+* **deps:** bump follow-redirects to patch GHSA-mrwp-f3q8-3g9p ([#389](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/389)) ([baa3018](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/baa3018cc45233202bd51170c218054baba04779))
+
+## [0.1.53](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.1.52...mcp-server-azure-devops-v0.1.53) (2026-10-24)
+
+
+### Bug Fixes
+
+* **deps:** clear npm audit highs (zod, body-parser, msal-node) ([#380](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/380)) ([9770d20](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/9770d20b415bcfbf2eb3b6e61ad8aa1606c23250))
+
+## [0.1.52](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.1.51...mcp-server-azure-devops-v0.1.52) (2026-10-21)
+
+
+### Bug Fixes
+
+* **deps:** bump follow-redirects for GHSA-q3jh-wrc6-jgq8 ([#373](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/373)) ([2deaab9](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/2deaab98d6374c7b230ef1f2798b01f7971cd05d))
+
+## [0.1.51](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.1.50...mcp-server-azure-devops-v0.1.51) (2026-10-19)
+
+
+### Bug Fixes
+
+* **ci:** restore Update Skills after anthropics/skills layout change ([#370](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/370)) ([6969c18](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/6969c185bb8d49ad54834dbf27b74da5a5eadf1d))
+
+## [0.1.50](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.1.49...mcp-server-azure-devops-v0.1.50) (2026-10-19)
+
+
+### Bug Fixes
+
+* **deps:** drop vulnerable sprintf-js via js-yaml override ([#368](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/368)) ([6450664](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/645066446545931e3554ec1d15451caf0d535e24))
+
+## [0.1.49](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.1.48...mcp-server-azure-devops-v0.1.49) (2026-10-12)
+
+
+### Bug Fixes
+
+* **deps:** clear npm audit highs (audit fix + lint-staged 17, replace commitizen/ts-node-dev) ([#359](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/359)) ([f476dc2](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/f476dc2893a8417c252564ca4477ef2860be430e))
+
+## [0.1.48](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.1.47...mcp-server-azure-devops-v0.1.48) (2026-09-25)
+
+
+### Features
+
+* **list-work-items:** add fields option for additional field selection ([#290](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/290)) ([6905ad3](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/6905ad392fdd756bf20fd55bb1bfeb70d27ae106))
+* **work-items:** add create/get/delete attachment tools ([#349](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/349)) ([abf7eb8](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/abf7eb8d7deff8b30560e53d9fcc602e2e9478a7))
+
+
+### Bug Fixes
+
+* align createWikiPage unit API version with default 7.1 ([#328](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/328)) ([bbbec77](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/bbbec77863edeea82cbed5107dd12017ab074eb2))
+* improve connection logging and error classification for [#250](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/250) ([#350](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/350)) ([4889032](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/48890328513efbfed3df0f0cd7110926a1b60015))
+
+## [0.1.47](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.1.46...mcp-server-azure-devops-v0.1.47) (2026-09-09)
+
+
+### Bug Fixes
+
+* avoid unsafe checkout in trusted CI workflow ([0a4347a](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/0a4347aa1c346345b69ab4e5d69aebe0af60192d))
+* **docs:** restore broken star history chart ([#312](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/312)) ([5777c79](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/5777c79c6ae26ebf42f9cb753aaab05316e981c3))
+* honour AZURE_DEVOPS_API_VERSION for direct REST calls ([3a2d522](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/3a2d522c5a34034c69d8f989869e8ae846cc172e))
+
+## [0.1.46](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.1.45...mcp-server-azure-devops-v0.1.46) (2026-06-23)
+
+
+### Features
+
+* add first-class tags management for work items ([#297](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/297)) ([#301](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/301)) ([9e37e93](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/9e37e93a19a0d0471bfab02c0f4399197c551553))
+* add get_work_item_comments tool ([#276](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/276)) ([#302](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/302)) ([318f6f1](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/318f6f1fc926d97ed4fe9b0081b6f8da03f09ca4))
+* add update_pull_request_thread_status tool ([#294](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/294)) ([#303](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/303)) ([761b417](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/761b4172081b5409536b6cf986516e3b0bc26570))
+
 ## [0.1.45](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.1.44...mcp-server-azure-devops-v0.1.45) (2026-02-05)
 
 

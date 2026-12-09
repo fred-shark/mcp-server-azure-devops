@@ -1,5 +1,5 @@
-import { WorkItem } from '../../features/work-items';
-import { ExtractedLink } from './types';
+import type { WorkItem } from '../../features/work-items/types.ts';
+import type { ExtractedLink } from './types.ts';
 
 const urlPattern = /https?:\/\/[^\s<>"')]+/gi;
 const pullRequestArtifactPattern =

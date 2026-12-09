@@ -1,181 +1,122 @@
-import { WebApi } from 'azure-devops-node-api';
-import axios from 'axios';
-import { DefaultAzureCredential, AzureCliCredential } from '@azure/identity';
+import type { WebApi } from 'azure-devops-node-api';
+import { GitVersionType } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import {
-  AzureDevOpsError,
-  AzureDevOpsResourceNotFoundError,
-  AzureDevOpsValidationError,
-  AzureDevOpsPermissionError,
-  AzureDevOpsAuthenticationError,
-} from '../../../shared/errors';
-import { resolveAzureDevOpsBaseUrls } from '../../../shared/azure-devops-url';
+  compareApiVersions,
+  parseApiVersion,
+} from '../../../shared/api-version.ts';
+import { AzureDevOpsValidationError } from '../../../shared/errors/index.ts';
+import { resolveAzureDevOpsBaseUrls } from '../../../shared/azure-devops-url.ts';
+import { logError } from '../../../shared/logging.ts';
+import { mapWithConcurrency } from '../../../shared/utils/concurrency.ts';
+import { streamToString } from '../../../shared/utils/stream.ts';
+import { createSessionFromEnv } from '../../../shared/session/azure-devops-session.ts';
+import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import {
-  SearchCodeOptions,
+  CODE_SEARCH_LOCATION_ID,
+  negotiateSearchApiVersion,
+} from '../api-version.ts';
+import type {
   CodeSearchRequest,
   CodeSearchResponse,
   CodeSearchResult,
-} from '../types';
-import { GitVersionType } from 'azure-devops-node-api/interfaces/GitInterfaces';
+  SearchCodeOptions,
+} from '../types.ts';
+
+const MAX_ENRICHED_FILE_BYTES = 1024 * 1024; // 1 MiB per file when enriching code search
+
+export function buildCodeSearchRequest(params: {
+  readonly searchBaseUrl: string;
+  readonly projectId: string;
+  readonly apiVersion: string;
+  readonly options: SearchCodeOptions;
+}): {
+  readonly method: 'POST';
+  readonly url: string;
+  readonly query: { readonly 'api-version': string };
+  readonly body: CodeSearchRequest;
+} {
+  const { searchBaseUrl, projectId, apiVersion, options } = params;
+  const top = options.includeContent
+    ? Math.min(options.top || 10, 10)
+    : options.top;
+  const parsedVersion = parseApiVersion(apiVersion);
+  const supportsIncludeSnippet =
+    parsedVersion === null ||
+    compareApiVersions(parsedVersion, { major: 6, minor: 0 }) >= 0;
+
+  const body: CodeSearchRequest = {
+    searchText: options.searchText,
+    $skip: options.skip,
+    $top: top,
+    filters: {
+      Project: [projectId],
+      ...(options.filters || {}),
+    },
+    includeFacets: true,
+    ...(supportsIncludeSnippet && options.includeSnippet !== undefined
+      ? { includeSnippet: options.includeSnippet }
+      : {}),
+  };
+
+  return {
+    method: 'POST',
+    url: `${searchBaseUrl}/${encodeURIComponent(projectId)}/_apis/search/codesearchresults`,
+    query: { 'api-version': apiVersion },
+    body,
+  };
+}
 
 /**
- * Search for code in Azure DevOps repositories
- *
- * @param connection The Azure DevOps WebApi connection
- * @param options Parameters for searching code
- * @returns Search results with optional file content
+ * Search for code in Azure DevOps repositories.
  */
 export async function searchCode(
   connection: WebApi,
   options: SearchCodeOptions,
+  ctx?: ToolContext,
 ): Promise<CodeSearchResponse> {
-  try {
-    // When includeContent is true, limit results to prevent timeouts
-    const top = options.includeContent
-      ? Math.min(options.top || 10, 10)
-      : options.top;
+  const session =
+    ctx ?? createSessionFromEnv({ organizationUrl: connection.serverUrl });
 
-    // Get the project ID (either provided or default)
-    const projectId =
-      options.projectId || process.env.AZURE_DEVOPS_DEFAULT_PROJECT;
-
-    if (!projectId) {
-      throw new AzureDevOpsValidationError(
-        'Project ID is required. Either provide a projectId or set the AZURE_DEVOPS_DEFAULT_PROJECT environment variable.',
-      );
-    }
-
-    // Prepare the search request
-    const searchRequest: CodeSearchRequest = {
-      searchText: options.searchText,
-      $skip: options.skip,
-      $top: top, // Use limited top value when includeContent is true
-      filters: {
-        Project: [projectId],
-        ...(options.filters || {}),
-      },
-      includeFacets: true,
-      includeSnippet: options.includeSnippet,
-    };
-
-    // Get the authorization header from the connection
-    const authHeader = await getAuthorizationHeader();
-
-    const baseUrls = resolveAzureDevOpsBaseUrls(connection.serverUrl, {
-      organizationId: options.organizationId,
-      projectId,
-    });
-
-    // Make the search API request with the project ID
-    const searchUrl = `${baseUrls.searchBaseUrl}/${projectId}/_apis/search/codesearchresults?api-version=7.1`;
-
-    const searchResponse = await axios.post<CodeSearchResponse>(
-      searchUrl,
-      searchRequest,
-      {
-        headers: {
-          Authorization: authHeader,
-          'Content-Type': 'application/json',
-        },
-      },
-    );
-
-    const results = searchResponse.data;
-
-    // If includeContent is true, fetch the content for each result
-    if (options.includeContent && results.results.length > 0) {
-      await enrichResultsWithContent(connection, results.results);
-    }
-
-    return results;
-  } catch (error) {
-    if (error instanceof AzureDevOpsError) {
-      throw error;
-    }
-
-    if (axios.isAxiosError(error)) {
-      const status = error.response?.status;
-      if (status === 404) {
-        throw new AzureDevOpsResourceNotFoundError(
-          'Repository or project not found',
-          { cause: error },
-        );
-      }
-      if (status === 400) {
-        throw new AzureDevOpsValidationError(
-          'Invalid search parameters',
-          error.response?.data,
-          { cause: error },
-        );
-      }
-      if (status === 401) {
-        throw new AzureDevOpsAuthenticationError('Authentication failed', {
-          cause: error,
-        });
-      }
-      if (status === 403) {
-        throw new AzureDevOpsPermissionError(
-          'Permission denied to access repository',
-          { cause: error },
-        );
-      }
-    }
-
-    throw new AzureDevOpsError('Failed to search code', { cause: error });
-  }
-}
-
-/**
- * Get the authorization header from the connection
- *
- * @returns The authorization header
- */
-async function getAuthorizationHeader(): Promise<string> {
-  try {
-    // For PAT authentication, we can construct the header directly
-    if (
-      process.env.AZURE_DEVOPS_AUTH_METHOD?.toLowerCase() === 'pat' &&
-      process.env.AZURE_DEVOPS_PAT
-    ) {
-      // For PAT auth, we can construct the Basic auth header directly
-      const token = process.env.AZURE_DEVOPS_PAT;
-      const base64Token = Buffer.from(`:${token}`).toString('base64');
-      return `Basic ${base64Token}`;
-    }
-
-    // For Azure Identity / Azure CLI auth, we need to get a token
-    // using the Azure DevOps resource ID
-    // Choose the appropriate credential based on auth method
-    const credential =
-      process.env.AZURE_DEVOPS_AUTH_METHOD?.toLowerCase() === 'azure-cli'
-        ? new AzureCliCredential()
-        : new DefaultAzureCredential();
-
-    // Azure DevOps resource ID for token acquisition
-    const AZURE_DEVOPS_RESOURCE_ID = '499b84ac-1321-427f-aa17-267ca6975798';
-
-    // Get token for Azure DevOps
-    const token = await credential.getToken(
-      `${AZURE_DEVOPS_RESOURCE_ID}/.default`,
-    );
-
-    if (!token || !token.token) {
-      throw new Error('Failed to acquire token for Azure DevOps');
-    }
-
-    return `Bearer ${token.token}`;
-  } catch (error) {
+  const projectId = session.resolveOptionalProjectId(options.projectId);
+  if (!projectId) {
     throw new AzureDevOpsValidationError(
-      `Failed to get authorization header: ${error instanceof Error ? error.message : String(error)}`,
+      'Project ID is required. Either provide a projectId or set the AZURE_DEVOPS_DEFAULT_PROJECT environment variable.',
     );
   }
+
+  const baseUrls = resolveAzureDevOpsBaseUrls(connection.serverUrl, {
+    organizationId: options.organizationId,
+    projectId,
+  });
+
+  const apiVersion = await negotiateSearchApiVersion(
+    session,
+    baseUrls.searchBaseUrl,
+    CODE_SEARCH_LOCATION_ID,
+    'codeSearchResults',
+  );
+
+  const req = buildCodeSearchRequest({
+    searchBaseUrl: baseUrls.searchBaseUrl,
+    projectId,
+    apiVersion,
+    options,
+  });
+  const searchResponse = await session.requestAzureDevOps<CodeSearchResponse>({
+    ...req,
+    context: 'searching code',
+  });
+
+  const results = searchResponse.data;
+  const resultItems = Array.isArray(results?.results) ? results.results : [];
+
+  if (options.includeContent && resultItems.length > 0) {
+    await enrichResultsWithContent(connection, resultItems);
+  }
+
+  return results;
 }
 
-/**
- * Enrich search results with file content
- *
- * @param connection The Azure DevOps WebApi connection
- * @param results The search results to enrich
- */
 async function enrichResultsWithContent(
   connection: WebApi,
   results: CodeSearchResult[],
@@ -183,62 +124,43 @@ async function enrichResultsWithContent(
   try {
     const gitApi = await connection.getGitApi();
 
-    // Process each result in parallel
-    await Promise.all(
-      results.map(async (result) => {
-        try {
-          // Get the file content using the Git API
-          // Pass only the required parameters to avoid the "path" and "scopePath" conflict
-          const contentStream = await gitApi.getItemContent(
-            result.repository.id,
-            result.path,
-            result.project.name,
-            undefined, // No version descriptor object
-            undefined, // No recursion level
-            undefined, // Don't include content metadata
-            undefined, // No latest processed change
-            false, // Don't download
-            {
-              version: result.versions[0]?.changeId,
-              versionType: GitVersionType.Commit,
-            }, // Version descriptor
-            true, // Include content
-          );
+    await mapWithConcurrency(results, 5, async (result) => {
+      try {
+        const commitId = Array.isArray(result.versions)
+          ? result.versions[0]?.changeId
+          : undefined;
+        const contentStream = await gitApi.getItemContent(
+          result.repository.id,
+          result.path,
+          result.project.name,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          false,
+          commitId
+            ? {
+                version: commitId,
+                versionType: GitVersionType.Commit,
+              }
+            : undefined,
+          true,
+        );
 
-          // Convert the stream to a string and store it in the result
-          if (contentStream) {
-            // Since getItemContent always returns NodeJS.ReadableStream, we need to read the stream
-            const chunks: Buffer[] = [];
-
-            // Listen for data events to collect chunks
-            contentStream.on('data', (chunk) => {
-              chunks.push(Buffer.from(chunk));
-            });
-
-            // Use a promise to wait for the stream to finish
-            result.content = await new Promise<string>((resolve, reject) => {
-              contentStream.on('end', () => {
-                // Concatenate all chunks and convert to string
-                const buffer = Buffer.concat(chunks);
-                resolve(buffer.toString('utf8'));
-              });
-
-              contentStream.on('error', (err) => {
-                reject(err);
-              });
-            });
-          }
-        } catch (error) {
-          // Log the error but don't fail the entire operation
-          console.error(
-            `Failed to fetch content for ${result.path}: ${error instanceof Error ? error.message : String(error)}`,
+        if (contentStream) {
+          result.content = await streamToString(
+            contentStream,
+            MAX_ENRICHED_FILE_BYTES,
           );
         }
-      }),
-    );
+      } catch (error) {
+        logError(
+          `Failed to fetch content for ${result.path}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    });
   } catch (error) {
-    // Log the error but don't fail the entire operation
-    console.error(
+    logError(
       `Failed to enrich results with content: ${error instanceof Error ? error.message : String(error)}`,
     );
   }

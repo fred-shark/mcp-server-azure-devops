@@ -1,11 +1,16 @@
-import { WebApi } from 'azure-devops-node-api';
+import type { WebApi } from 'azure-devops-node-api';
 import {
   AzureDevOpsError,
   AzureDevOpsAuthenticationError,
   AzureDevOpsResourceNotFoundError,
-} from '../../../shared/errors';
-import { defaultProject } from '../../../utils/environment';
-import { Run, TriggerPipelineOptions } from '../types';
+  AzureDevOpsValidationError,
+} from '../../../shared/errors/index.ts';
+import {
+  PIPELINES_UNSUPPORTED_ERROR_MESSAGE,
+  isUnsupportedPipelinesLocationError,
+} from '../api-version.ts';
+import { normalizeBranch, resolvePipelineProjectId } from '../helpers.ts';
+import type { Run, TriggerPipelineOptions } from '../types.ts';
 
 /**
  * Trigger a pipeline run
@@ -20,14 +25,9 @@ export async function triggerPipeline(
 ): Promise<Run> {
   try {
     const pipelinesApi = await connection.getPipelinesApi();
-    const {
-      projectId = defaultProject,
-      pipelineId,
-      branch,
-      variables,
-      templateParameters,
-      stagesToSkip,
-    } = options;
+    const projectId = resolvePipelineProjectId(options.projectId);
+    const { pipelineId, branch, variables, templateParameters, stagesToSkip } =
+      options;
 
     // Prepare run parameters
     const runParameters: Record<string, unknown> = {};
@@ -47,9 +47,10 @@ export async function triggerPipeline(
       runParameters.stagesToSkip = stagesToSkip;
     }
 
-    // Prepare resources (including branch)
-    const resources: Record<string, unknown> = branch
-      ? { repositories: { self: { refName: `refs/heads/${branch}` } } }
+    // Prepare resources (including normalized branch ref)
+    const refName = normalizeBranch(branch);
+    const resources: Record<string, unknown> = refName
+      ? { repositories: { self: { refName } } }
       : {};
 
     // Add resources to run parameters if not empty
@@ -63,11 +64,22 @@ export async function triggerPipeline(
       pipelineId,
     );
 
+    // typed-rest-client resolves HTTP 404 Not Found to null instead of rejecting
+    if (!result) {
+      throw new AzureDevOpsResourceNotFoundError(
+        `Pipeline ${pipelineId} not found in project ${projectId}`,
+      );
+    }
+
     return result;
   } catch (error) {
     // Handle specific error types
     if (error instanceof AzureDevOpsError) {
       throw error;
+    }
+
+    if (isUnsupportedPipelinesLocationError(error)) {
+      throw new AzureDevOpsValidationError(PIPELINES_UNSUPPORTED_ERROR_MESSAGE);
     }
 
     // Check for specific error types and convert to appropriate Azure DevOps errors

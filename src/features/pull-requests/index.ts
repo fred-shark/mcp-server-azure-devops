@@ -1,198 +1,283 @@
-export * from './schemas';
-export * from './types';
-export * from './create-pull-request';
-export * from './get-pull-request';
-export * from './list-pull-requests';
-export * from './get-pull-request-comments';
-export * from './add-pull-request-comment';
-export * from './update-pull-request';
-export * from './get-pull-request-changes';
-export * from './get-pull-request-checks';
+export * from './schemas.ts';
+export * from './types.ts';
+export { createPullRequest } from './create-pull-request/feature.ts';
+export { getPullRequest } from './get-pull-request/feature.ts';
+export { listPullRequests } from './list-pull-requests/feature.ts';
+export { getPullRequestComments } from './get-pull-request-comments/feature.ts';
+export { addPullRequestComment } from './add-pull-request-comment/feature.ts';
+export { updatePullRequest } from './update-pull-request/feature.ts';
+export { getPullRequestChanges } from './get-pull-request-changes/feature.ts';
+export {
+  getPullRequestChecks,
+  parseNumeric,
+} from './get-pull-request-checks/feature.ts';
+export { updatePullRequestThreadStatus } from './update-pull-request-thread-status/feature.ts';
+export { mergePullRequest } from './merge-pull-request/feature.ts';
+export {
+  votePullRequest,
+  normalizePullRequestVote,
+  getPullRequestVoteLabel,
+} from './vote-pull-request/feature.ts';
+export { managePullRequestReviewers } from './manage-pull-request-reviewers/feature.ts';
 
-// Export tool definitions
-export * from './tool-definitions';
-
-// New exports for request handling
-import { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
-import { WebApi } from 'azure-devops-node-api';
+import { defineTool } from '../../shared/registry/tool-registry.ts';
+import type { FeatureModule } from '../../shared/registry/tool-registry.ts';
 import {
-  RequestIdentifier,
-  RequestHandler,
-} from '../../shared/types/request-handler';
-import { defaultProject } from '../../utils/environment';
-import {
-  CreatePullRequestSchema,
-  GetPullRequestSchema,
-  ListPullRequestsSchema,
-  GetPullRequestCommentsSchema,
   AddPullRequestCommentSchema,
-  UpdatePullRequestSchema,
+  CreatePullRequestSchema,
   GetPullRequestChangesSchema,
   GetPullRequestChecksSchema,
-  getPullRequest,
-  createPullRequest,
-  listPullRequests,
-  getPullRequestComments,
-  addPullRequestComment,
-  updatePullRequest,
-  getPullRequestChanges,
-  getPullRequestChecks,
-} from './';
+  GetPullRequestCommentsSchema,
+  GetPullRequestSchema,
+  ListPullRequestsSchema,
+  ManagePullRequestReviewersSchema,
+  MergePullRequestSchema,
+  UpdatePullRequestSchema,
+  UpdatePullRequestThreadStatusSchema,
+  VotePullRequestSchema,
+} from './schemas.ts';
+import { createPullRequest } from './create-pull-request/feature.ts';
+import { getPullRequest } from './get-pull-request/feature.ts';
+import { listPullRequests } from './list-pull-requests/feature.ts';
+import { getPullRequestComments } from './get-pull-request-comments/feature.ts';
+import { addPullRequestComment } from './add-pull-request-comment/feature.ts';
+import { updatePullRequest } from './update-pull-request/feature.ts';
+import { getPullRequestChanges } from './get-pull-request-changes/feature.ts';
+import { getPullRequestChecks } from './get-pull-request-checks/feature.ts';
+import { updatePullRequestThreadStatus } from './update-pull-request-thread-status/feature.ts';
+import { mergePullRequest } from './merge-pull-request/feature.ts';
+import { votePullRequest } from './vote-pull-request/feature.ts';
+import { managePullRequestReviewers } from './manage-pull-request-reviewers/feature.ts';
 
-/**
- * Checks if the request is for the pull requests feature
- */
-export const isPullRequestsRequest: RequestIdentifier = (
-  request: CallToolRequest,
-): boolean => {
-  const toolName = request.params.name;
-  return [
-    'create_pull_request',
-    'get_pull_request',
-    'list_pull_requests',
-    'get_pull_request_comments',
-    'add_pull_request_comment',
-    'update_pull_request',
-    'get_pull_request_changes',
-    'get_pull_request_checks',
-  ].includes(toolName);
-};
-
-/**
- * Handles pull requests feature requests
- */
-export const handlePullRequestsRequest: RequestHandler = async (
-  connection: WebApi,
-  request: CallToolRequest,
-): Promise<{ content: Array<{ type: string; text: string }> }> => {
-  switch (request.params.name) {
-    case 'create_pull_request': {
-      const args = CreatePullRequestSchema.parse(request.params.arguments);
-      const result = await createPullRequest(
-        connection,
-        args.projectId ?? defaultProject,
-        args.repositoryId,
-        args,
-      );
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    case 'get_pull_request': {
-      const params = GetPullRequestSchema.parse(request.params.arguments);
-      const result = await getPullRequest(connection, {
-        projectId: params.projectId,
-        pullRequestId: params.pullRequestId,
-      });
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    case 'list_pull_requests': {
-      const params = ListPullRequestsSchema.parse(request.params.arguments);
-      const result = await listPullRequests(
-        connection,
-        params.projectId ?? defaultProject,
-        params.repositoryId,
-        {
-          projectId: params.projectId ?? defaultProject,
-          repositoryId: params.repositoryId,
-          status: params.status,
-          creatorId: params.creatorId,
-          reviewerId: params.reviewerId,
-          sourceRefName: params.sourceRefName,
-          targetRefName: params.targetRefName,
-          top: params.top,
-          skip: params.skip,
-        },
-      );
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    case 'get_pull_request_comments': {
-      const params = GetPullRequestCommentsSchema.parse(
-        request.params.arguments,
-      );
-      const result = await getPullRequestComments(
-        connection,
-        params.projectId ?? defaultProject,
-        params.repositoryId,
-        params.pullRequestId,
-        {
-          projectId: params.projectId ?? defaultProject,
-          repositoryId: params.repositoryId,
-          pullRequestId: params.pullRequestId,
-          threadId: params.threadId,
-          includeDeleted: params.includeDeleted,
-          top: params.top,
-        },
-      );
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    case 'add_pull_request_comment': {
-      const params = AddPullRequestCommentSchema.parse(
-        request.params.arguments,
-      );
-      const result = await addPullRequestComment(
-        connection,
-        params.projectId ?? defaultProject,
-        params.repositoryId,
-        params.pullRequestId,
-        {
-          projectId: params.projectId ?? defaultProject,
-          repositoryId: params.repositoryId,
-          pullRequestId: params.pullRequestId,
-          content: params.content,
-          threadId: params.threadId,
-          parentCommentId: params.parentCommentId,
-          filePath: params.filePath,
-          lineNumber: params.lineNumber,
-          status: params.status,
-        },
-      );
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    case 'update_pull_request': {
-      const params = UpdatePullRequestSchema.parse(request.params.arguments);
-      const fixedParams = {
-        ...params,
-        projectId: params.projectId ?? defaultProject,
-      };
-      const result = await updatePullRequest(fixedParams);
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    case 'get_pull_request_changes': {
-      const params = GetPullRequestChangesSchema.parse(
-        request.params.arguments,
-      );
-      const result = await getPullRequestChanges(connection, {
-        projectId: params.projectId ?? defaultProject,
-        repositoryId: params.repositoryId,
-        pullRequestId: params.pullRequestId,
-      });
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    case 'get_pull_request_checks': {
-      const params = GetPullRequestChecksSchema.parse(request.params.arguments);
-      const result = await getPullRequestChecks(connection, {
-        projectId: params.projectId ?? defaultProject,
-        repositoryId: params.repositoryId,
-        pullRequestId: params.pullRequestId,
-      });
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    default:
-      throw new Error(`Unknown pull requests tool: ${request.params.name}`);
-  }
+export const pullRequestsFeature: FeatureModule = {
+  toolset: 'pull-requests',
+  tools: [
+    defineTool({
+      name: 'create_pull_request',
+      description:
+        'Create a new pull request, including reviewers, linked work items, and optional tags',
+      schema: CreatePullRequestSchema,
+      readOnly: false,
+      destructive: false,
+      idempotent: false,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        return await createPullRequest(
+          connection,
+          ctx.resolveProjectId(args.projectId),
+          args.repositoryId,
+          args,
+          ctx,
+        );
+      },
+    }),
+    defineTool({
+      name: 'get_pull_request',
+      description:
+        'Get a pull request by ID without requiring repositoryId (recommended on Azure DevOps Server where PR IDs are project-scoped)',
+      schema: GetPullRequestSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        return await getPullRequest(connection, {
+          projectId: args.projectId,
+          pullRequestId: args.pullRequestId,
+        });
+      },
+    }),
+    defineTool({
+      name: 'list_pull_requests',
+      description: 'List pull requests in a repository',
+      schema: ListPullRequestsSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        const projectId = ctx.resolveProjectId(args.projectId);
+        return await listPullRequests(
+          connection,
+          projectId,
+          args.repositoryId,
+          {
+            projectId,
+            repositoryId: args.repositoryId,
+            status: args.status,
+            creatorId: args.creatorId,
+            reviewerId: args.reviewerId,
+            sourceRefName: args.sourceRefName,
+            targetRefName: args.targetRefName,
+            top: args.top,
+            skip: args.skip,
+          },
+        );
+      },
+    }),
+    defineTool({
+      name: 'get_pull_request_comments',
+      description: 'Get comments from a specific pull request',
+      schema: GetPullRequestCommentsSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        const projectId = ctx.resolveProjectId(args.projectId);
+        return await getPullRequestComments(
+          connection,
+          projectId,
+          args.repositoryId,
+          args.pullRequestId,
+          {
+            projectId,
+            repositoryId: args.repositoryId,
+            pullRequestId: args.pullRequestId,
+            threadId: args.threadId,
+            includeDeleted: args.includeDeleted,
+            top: args.top,
+          },
+        );
+      },
+    }),
+    defineTool({
+      name: 'add_pull_request_comment',
+      description:
+        'Add a comment to a pull request (repositoryId is optional and derived from pullRequestId when omitted)',
+      schema: AddPullRequestCommentSchema,
+      readOnly: false,
+      destructive: false,
+      idempotent: false,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        const projectId = ctx.resolveProjectId(args.projectId);
+        return await addPullRequestComment(
+          connection,
+          projectId,
+          args.repositoryId,
+          args.pullRequestId,
+          {
+            projectId,
+            repositoryId: args.repositoryId,
+            pullRequestId: args.pullRequestId,
+            content: args.content,
+            threadId: args.threadId,
+            parentCommentId: args.parentCommentId,
+            filePath: args.filePath,
+            lineNumber: args.lineNumber,
+            endLineNumber: args.endLineNumber,
+            status: args.status,
+          },
+        );
+      },
+    }),
+    defineTool({
+      name: 'update_pull_request',
+      description:
+        'Update an existing pull request with new properties, manage reviewers and work items, and add or remove tags',
+      schema: UpdatePullRequestSchema,
+      readOnly: false,
+      destructive: true,
+      idempotent: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        return await updatePullRequest(
+          {
+            ...args,
+            projectId: ctx.resolveProjectId(args.projectId),
+          },
+          connection,
+          ctx,
+        );
+      },
+    }),
+    defineTool({
+      name: 'get_pull_request_changes',
+      description:
+        'Get the files changed in a pull request, their unified diffs, source/target branch names, and the status of policy evaluations',
+      schema: GetPullRequestChangesSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        return await getPullRequestChanges(connection, {
+          projectId: ctx.resolveProjectId(args.projectId),
+          repositoryId: args.repositoryId,
+          pullRequestId: args.pullRequestId,
+        });
+      },
+    }),
+    defineTool({
+      name: 'get_pull_request_checks',
+      description: [
+        'Summarize the latest status checks and policy evaluations for a pull request.',
+        '- Surfaces pipeline and run identifiers so you can jump straight to the blocking validation.',
+        '- Pair with pipeline tools (such as get_pipeline_run and pipeline_timeline) to inspect failures in depth.',
+      ].join('\n'),
+      schema: GetPullRequestChecksSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        return await getPullRequestChecks(connection, {
+          projectId: ctx.resolveProjectId(args.projectId),
+          repositoryId: args.repositoryId,
+          pullRequestId: args.pullRequestId,
+        });
+      },
+    }),
+    defineTool({
+      name: 'update_pull_request_thread_status',
+      description:
+        'Update the status of a comment thread in a pull request (repositoryId is optional and derived from pullRequestId when omitted)',
+      schema: UpdatePullRequestThreadStatusSchema,
+      readOnly: false,
+      destructive: false,
+      idempotent: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        return await updatePullRequestThreadStatus(
+          connection,
+          ctx.resolveProjectId(args.projectId),
+          args.repositoryId,
+          args.pullRequestId,
+          args.threadId,
+          args,
+        );
+      },
+    }),
+    defineTool({
+      name: 'merge_pull_request',
+      description:
+        'Complete (merge) an active pull request immediately or enable/cancel auto-complete with merge strategy, source branch deletion, work item transitions, and policy bypass options. Derives repositoryId from pullRequestId when omitted and supports Azure DevOps Services and Azure DevOps Server.',
+      schema: MergePullRequestSchema,
+      readOnly: false,
+      destructive: true,
+      idempotent: false,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi();
+        return await mergePullRequest(connection, {
+          ...args,
+          projectId: ctx.resolveOptionalProjectId(args.projectId),
+        });
+      },
+    }),
+    defineTool({
+      name: 'vote_pull_request',
+      description:
+        'Cast or reset a reviewer vote on a pull request (10/approved, 5/approvedWithSuggestions, 0/noVote, -5/waitingForAuthor, -10/rejected). Auto-derives repositoryId and authenticated caller when omitted, and preserves existing isRequired status unless explicitly overridden.',
+      schema: VotePullRequestSchema,
+      readOnly: false,
+      destructive: false,
+      idempotent: true,
+      handler: async (ctx, args) => {
+        return await votePullRequest(ctx, args);
+      },
+    }),
+    defineTool({
+      name: 'manage_pull_request_reviewers',
+      description:
+        'List, add, update (required/optional), or remove reviewers on a pull request. Resolves reviewer emails/names to Azure DevOps GUIDs across Azure DevOps Services and Azure DevOps Server and reports explicit per-reviewer results.',
+      schema: ManagePullRequestReviewersSchema,
+      readOnly: false,
+      destructive: true,
+      idempotent: true,
+      handler: async (ctx, args) => {
+        return await managePullRequestReviewers(ctx, args);
+      },
+    }),
+  ],
 };

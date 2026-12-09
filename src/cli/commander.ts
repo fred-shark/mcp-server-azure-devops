@@ -1,88 +1,106 @@
 import { Command, Option } from 'commander';
-import { WebApi } from 'azure-devops-node-api';
-import { CliToolDefinition } from '../shared/cli-utils/tool-loader';
-import { schemaToCliOptions } from './zod-parser';
+import type { ToolContext } from '../shared/session/azure-devops-session.ts';
+import type { CliToolDefinition } from '../shared/cli-utils/tool-loader.ts';
+import { schemaToCliOptions } from './zod-parser.ts';
+import type { CliOption } from './zod-parser.ts';
 
 /**
- * Create a Commander command from a CLI tool definition
+ * Error raised when a tool returns an MCP error result (`isError: true`).
+ */
+export class CliToolError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CliToolError';
+  }
+}
+
+const propertyNamesByCommand = new WeakMap<Command, Map<string, string>>();
+
+function buildOption(option: CliOption): Option {
+  const commanderOption = new Option(option.flag, option.description ?? '');
+  if (option.choices) {
+    commanderOption.choices(option.choices);
+  }
+  if (option.parse) {
+    const parse = option.parse;
+    commanderOption.argParser(
+      option.type === 'array'
+        ? (value: string, previous: unknown) => [
+            ...(Array.isArray(previous) ? previous : []),
+            parse(value),
+          ]
+        : (value: string) => parse(value),
+    );
+  }
+  if (option.defaultValue !== undefined && option.type !== 'json') {
+    commanderOption.default(option.defaultValue);
+  }
+  if (option.required && option.defaultValue === undefined) {
+    commanderOption.makeOptionMandatory();
+  }
+  return commanderOption;
+}
+
+/**
+ * Create a Commander command from a CLI tool definition.
+ * The command name is the tool name in kebab-case (`get_me` -> `get-me`).
  */
 export function createCommand(tool: CliToolDefinition): Command {
-  // Convert tool name from snake_case to kebab-case for CLI
-  const commandName = tool.name.replace(/_/g, '-');
-  const command = new Command(commandName);
+  const command = new Command(tool.name.replace(/_/g, '-'));
   command.description(tool.description);
 
-  // Parse schema to get CLI options
-  const options = schemaToCliOptions(tool.inputSchema);
-
-  // Add each option to the command
-  for (const option of options) {
-    const flag = option.flag;
-    const description = option.description || '';
-    const defaultValue = option.defaultValue;
-
-    // Determine the argument parser based on type
-    let argParser: ((value: string) => any) | undefined;
-
-    switch (option.type) {
-      case 'number':
-        argParser = parseFloat;
-        break;
-      case 'boolean':
-        // Boolean flags don't need a parser
-        break;
-      case 'array':
-        // Commander handles variadic arguments
-        break;
-      case 'enum':
-        // Add choices validation
-        if (option.choices) {
-          command.addOption(
-            new Option(flag, description)
-              .choices(option.choices)
-              .default(defaultValue),
-          );
-          continue;
-        }
-        break;
-    }
-
-    // Create the option
-    if (option.type === 'boolean') {
-      // Boolean flag (no value)
-      command.option(flag, description, defaultValue);
-    } else {
-      // Option with value
-      if (argParser) {
-        command.option(flag, description, argParser, defaultValue);
-      } else {
-        command.option(flag, description, defaultValue);
-      }
-    }
+  const cliOptions = schemaToCliOptions(tool.inputSchema);
+  const attributeToProperty = new Map<string, string>();
+  for (const cliOption of cliOptions) {
+    const commanderOption = buildOption(cliOption);
+    attributeToProperty.set(
+      commanderOption.attributeName(),
+      cliOption.propertyName,
+    );
+    command.addOption(commanderOption);
   }
-
-  // Add help option
+  propertyNamesByCommand.set(command, attributeToProperty);
   command.helpOption('-h, --help', 'Show help for this command');
 
   return command;
 }
 
 /**
- * Execute a tool with the given connection and parsed arguments
+ * Map Commander's parsed option values back to the tool's property names,
+ * dropping options the user did not pass.
+ */
+export function toToolArgs(
+  command: Command,
+  options: Record<string, unknown>,
+): Record<string, unknown> {
+  const mapping = propertyNamesByCommand.get(command);
+  const args: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(options)) {
+    if (value === undefined) {
+      continue;
+    }
+    args[mapping?.get(key) ?? key] = value;
+  }
+  return args;
+}
+
+/**
+ * Execute a tool and return its result: parsed JSON when the tool returns
+ * JSON text, otherwise the raw text.
  */
 export async function executeTool(
   tool: CliToolDefinition,
-  connection: WebApi,
-  args: Record<string, any>,
-): Promise<any> {
-  // Filter out undefined arguments (Commander sets undefined for missing options)
-  const filteredArgs: Record<string, any> = {};
-  for (const [key, value] of Object.entries(args)) {
-    if (value !== undefined) {
-      filteredArgs[key] = value;
-    }
+  ctx: ToolContext,
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const result = await tool.execute(ctx, args);
+  const text = result.content.map((part) => part.text).join('\n');
+  if (result.isError) {
+    throw new CliToolError(text);
   }
-
-  // Call the tool handler
-  return await tool.handler(connection, filteredArgs);
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
 }

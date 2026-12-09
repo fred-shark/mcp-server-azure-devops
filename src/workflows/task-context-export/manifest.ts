@@ -1,5 +1,5 @@
-import { WorkItem } from '../../features/work-items';
-import {
+import type { WorkItem } from '../../features/work-items/types.ts';
+import type {
   CommitArtifact,
   Manifest,
   ManifestCommit,
@@ -8,12 +8,12 @@ import {
   PullRequestArtifact,
   WikiArtifact,
   WorkItemSummary,
-} from './types';
+} from './types.ts';
 import {
   compactWorkItemType,
   fieldString,
   safeBoundedFileName,
-} from './markdownRenderers';
+} from './markdownRenderers.ts';
 
 export function createWorkItemSummary(
   workItem: WorkItem,

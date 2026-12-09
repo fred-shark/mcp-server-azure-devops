@@ -1,18 +1,16 @@
 import { z } from 'zod';
-import { defaultProject, defaultOrg } from '../../utils/environment';
+
+const defaultProjectDesc =
+  'The ID or name of the project (defaults to AZURE_DEVOPS_DEFAULT_PROJECT)';
+const defaultOrgDesc =
+  'Organization (Azure DevOps Services) or collection (Azure DevOps Server) override (defaults to configured organization or collection)';
 
 /**
  * Schema for getting a repository
  */
 export const GetRepositorySchema = z.object({
-  projectId: z
-    .string()
-    .optional()
-    .describe(`The ID or name of the project (Default: ${defaultProject})`),
-  organizationId: z
-    .string()
-    .optional()
-    .describe(`The ID or name of the organization (Default: ${defaultOrg})`),
+  projectId: z.string().optional().describe(defaultProjectDesc),
+  organizationId: z.string().optional().describe(defaultOrgDesc),
   repositoryId: z.string().describe('The ID or name of the repository'),
 });
 
@@ -20,14 +18,8 @@ export const GetRepositorySchema = z.object({
  * Schema for getting detailed repository information
  */
 export const GetRepositoryDetailsSchema = z.object({
-  projectId: z
-    .string()
-    .optional()
-    .describe(`The ID or name of the project (Default: ${defaultProject})`),
-  organizationId: z
-    .string()
-    .optional()
-    .describe(`The ID or name of the organization (Default: ${defaultOrg})`),
+  projectId: z.string().optional().describe(defaultProjectDesc),
+  organizationId: z.string().optional().describe(defaultOrgDesc),
   repositoryId: z.string().describe('The ID or name of the repository'),
   includeStatistics: z
     .boolean()
@@ -42,12 +34,12 @@ export const GetRepositoryDetailsSchema = z.object({
   refFilter: z
     .string()
     .optional()
-    .describe('Optional filter for refs (e.g., "heads/" or "tags/")'),
+    .describe('Optional filter for refs (for example, "heads/" or "tags/")'),
   branchName: z
     .string()
     .optional()
     .describe(
-      'Name of specific branch to get statistics for (if includeStatistics is true)',
+      'Plain branch name without the "refs/heads/" prefix (such as "main") to get statistics for when includeStatistics is true',
     ),
 });
 
@@ -55,14 +47,8 @@ export const GetRepositoryDetailsSchema = z.object({
  * Schema for listing repositories
  */
 export const ListRepositoriesSchema = z.object({
-  projectId: z
-    .string()
-    .optional()
-    .describe(`The ID or name of the project (Default: ${defaultProject})`),
-  organizationId: z
-    .string()
-    .optional()
-    .describe(`The ID or name of the organization (Default: ${defaultOrg})`),
+  projectId: z.string().optional().describe(defaultProjectDesc),
+  organizationId: z.string().optional().describe(defaultOrgDesc),
   includeLinks: z
     .boolean()
     .optional()
@@ -73,14 +59,8 @@ export const ListRepositoriesSchema = z.object({
  * Schema for getting file content
  */
 export const GetFileContentSchema = z.object({
-  projectId: z
-    .string()
-    .optional()
-    .describe(`The ID or name of the project (Default: ${defaultProject})`),
-  organizationId: z
-    .string()
-    .optional()
-    .describe(`The ID or name of the organization (Default: ${defaultOrg})`),
+  projectId: z.string().optional().describe(defaultProjectDesc),
+  organizationId: z.string().optional().describe(defaultOrgDesc),
   repositoryId: z.string().describe('The ID or name of the repository'),
   path: z
     .string()
@@ -90,27 +70,23 @@ export const GetFileContentSchema = z.object({
   version: z
     .string()
     .optional()
-    .describe('The version (branch, tag, or commit) to get content from'),
+    .describe(
+      'The version (branch, tag, or commit) to get content from. Must be provided together with versionType because omitting either reads the default branch.',
+    ),
   versionType: z
     .enum(['branch', 'commit', 'tag'])
     .optional()
-    .describe('Type of version specified (branch, commit, or tag)'),
+    .describe(
+      'Type of version specified (branch, commit, or tag). Must be provided together with version because omitting either reads the default branch.',
+    ),
 });
 
 /**
  * Schema for getting all repositories tree structure
  */
 export const GetAllRepositoriesTreeSchema = z.object({
-  organizationId: z
-    .string()
-    .optional()
-    .describe(
-      `The ID or name of the Azure DevOps organization (Default: ${defaultOrg})`,
-    ),
-  projectId: z
-    .string()
-    .optional()
-    .describe(`The ID or name of the project (Default: ${defaultProject})`),
+  organizationId: z.string().optional().describe(defaultOrgDesc),
+  projectId: z.string().optional().describe(defaultProjectDesc),
   repositoryPattern: z
     .string()
     .optional()
@@ -139,14 +115,8 @@ export const GetAllRepositoriesTreeSchema = z.object({
  * Schema for getting a tree for a single repository
  */
 export const GetRepositoryTreeSchema = z.object({
-  projectId: z
-    .string()
-    .optional()
-    .describe(`The ID or name of the project (Default: ${defaultProject})`),
-  organizationId: z
-    .string()
-    .optional()
-    .describe(`The ID or name of the organization (Default: ${defaultOrg})`),
+  projectId: z.string().optional().describe(defaultProjectDesc),
+  organizationId: z.string().optional().describe(defaultOrgDesc),
   repositoryId: z.string().describe('The ID or name of the repository'),
   path: z
     .string()
@@ -168,180 +138,191 @@ export const GetRepositoryTreeSchema = z.object({
  */
 export const CreateBranchSchema = z
   .object({
-    projectId: z
-      .string()
-      .optional()
-      .describe(`The ID or name of the project (Default: ${defaultProject})`),
-    organizationId: z
-      .string()
-      .optional()
-      .describe(`The ID or name of the organization (Default: ${defaultOrg})`),
+    projectId: z.string().optional().describe(defaultProjectDesc),
+    organizationId: z.string().optional().describe(defaultOrgDesc),
     repositoryId: z.string().describe('The ID or name of the repository'),
     sourceBranch: z
       .string()
       .describe(
-        'Name of the branch to copy from (without "refs/heads/", e.g., "master")',
+        'Name of the branch to copy from (without "refs/heads/", for example "master")',
       ),
     newBranch: z
       .string()
       .describe(
-        'Name of the new branch to create (without "refs/heads/", e.g., "feature/my-branch")',
+        'Name of the new branch to create (without "refs/heads/", for example "feature/my-branch")',
       ),
   })
   .describe(
     'Create a new branch from an existing branch.\n' +
       '- Pass plain branch names (no "refs/heads/"). Example: sourceBranch="master", newBranch="codex/test1".\n' +
-      '- When creating pull requests later, use fully-qualified refs (e.g., "refs/heads/codex/test1").',
+      '- When creating pull requests later, use fully-qualified refs (for example, "refs/heads/codex/test1").',
   );
 
 /**
  * Schema for creating a commit with multiple file changes
  */
-export const CreateCommitSchema = z
-  .object({
-    projectId: z
-      .string()
-      .optional()
-      .describe(`The ID or name of the project (Default: ${defaultProject})`),
-    organizationId: z
-      .string()
-      .optional()
-      .describe(`The ID or name of the organization (Default: ${defaultOrg})`),
-    repositoryId: z.string().describe('The ID or name of the repository'),
-    branchName: z
-      .string()
-      .describe(
-        'The branch to commit to (without "refs/heads/", e.g., "codex/test2-delete-main-py")',
-      ),
-    commitMessage: z.string().describe('Commit message'),
-    changes: z
-      .array(
-        z
-          .object({
-            path: z
-              .string()
-              .optional()
-              .describe(
-                'File path. Optional for patch format (uses diff header), REQUIRED for search/replace format',
-              ),
-            patch: z
-              .string()
-              .optional()
-              .describe(
-                [
-                  'Unified git diff for a single file.',
-                  'MUST include `diff --git`, `--- a/...`, `+++ b/...`, and complete hunk headers.',
-                  'CRITICAL: Every hunk header must have line numbers in format: @@ -oldStart,oldLines +newStart,newLines @@',
-                  'Do NOT use @@ without the line range numbers - this will cause parsing failures.',
-                  'Include 3-5 context lines before and after changes for proper patch application.',
-                  'Use `/dev/null` with `---` for new files, or with `+++` for deleted files.',
-                  '',
-                  'Example modify patch:',
-                  '```diff',
-                  'diff --git a/charts/bcs-mcp-server/templates/service-api.yaml b/charts/bcs-mcp-server/templates/service-api.yaml',
-                  '--- a/charts/bcs-mcp-server/templates/service-api.yaml',
-                  '+++ b/charts/bcs-mcp-server/templates/service-api.yaml',
-                  '@@ -4,7 +4,7 @@ spec:',
-                  ' spec:',
-                  '   type: {{ .Values.service.type }}',
-                  '   ports:',
-                  '-    - port: 8080',
-                  '+    - port: 9090',
-                  '     targetPort: deployment-port',
-                  '     protocol: TCP',
-                  '     name: http',
-                  '```',
-                ].join('\n'),
-              ),
-            search: z
-              .string()
-              .optional()
-              .describe(
-                [
-                  'Alternative to patch: Exact text to search for in the file.',
-                  'Must be used with "replace" and "path" fields.',
-                  'The server will fetch the file, perform the replacement, and generate the patch automatically.',
-                  'This is MUCH EASIER than creating unified diffs manually - no line counting needed!',
-                  '',
-                  'Example:',
-                  '"search": "return axios.post(apiUrl, payload, requestConfig);"',
-                  '"replace": "return axios.post(apiUrl, payload, requestConfig).then(r => { /* process */ return r; });"',
-                ].join('\n'),
-              ),
-            replace: z
-              .string()
-              .optional()
-              .describe(
-                'Alternative to patch: Exact text to replace the "search" string with. Must be used together with "search" and "path".',
-              ),
-          })
-          .refine(
-            (data) => {
-              const hasPatch = !!data.patch;
-              const hasSearchReplace = !!data.search && !!data.replace;
-              return hasPatch || hasSearchReplace;
-            },
-            {
-              message:
-                'Either "patch" or both "search" and "replace" must be provided',
-            },
-          ),
-      )
-      .describe(
-        'List of file changes as either unified git diffs OR search/replace pairs',
-      ),
-  })
-  .describe(
-    [
-      'Create a commit on an existing branch using file changes.',
-      '- Provide plain branch names (no "refs/heads/").',
-      '',
-      '**RECOMMENDED: Use search/replace format (easier, no line counting needed!)**',
-      '',
-      'Option 1 - Search/Replace (Easiest):',
-      '```json',
-      '{',
-      '  "changes": [{',
-      '    "path": "src/file.ts",',
-      '    "search": "old code here",',
-      '    "replace": "new code here"',
-      '  }]',
-      '}',
-      '```',
-      '',
-      'Option 2 - Unified Diff (Advanced):',
-      '- Requires complete hunk headers: @@ -oldStart,oldLines +newStart,newLines @@',
-      '- Include 3-5 context lines before/after changes',
-      '- For deletions: --- a/file, +++ /dev/null',
-      '- For additions: --- /dev/null, +++ b/file',
-    ].join('\n'),
-  );
+export const CreateCommitSchema = z.object({
+  projectId: z.string().optional().describe(defaultProjectDesc),
+  organizationId: z.string().optional().describe(defaultOrgDesc),
+  repositoryId: z.string().describe('The ID or name of the repository'),
+  branchName: z
+    .string()
+    .describe(
+      'Branch name to commit to (without "refs/heads/", for example "main")',
+    ),
+  commitMessage: z.string().describe('Commit message'),
+  changes: z
+    .array(
+      z
+        .object({
+          path: z
+            .string()
+            .optional()
+            .describe(
+              'File path (required for search/replace, optional for patch where the diff header specifies the path)',
+            ),
+          patch: z
+            .string()
+            .optional()
+            .describe(
+              'Unified git diff for a single file with `diff --git`, `---`/`+++` headers (`/dev/null` for add/delete), numbered `@@ -oldStart,oldLines +newStart,newLines @@` hunks, and 3-5 context lines',
+            ),
+          search: z
+            .string()
+            .optional()
+            .describe(
+              'Exact text to find in the file (must be paired with `replace` and `path`)',
+            ),
+          replace: z
+            .string()
+            .optional()
+            .describe(
+              'Exact replacement text for `search` (must be paired with `search` and `path`)',
+            ),
+        })
+        .refine(
+          (data) => {
+            const hasPatch = !!data.patch;
+            const hasSearchReplace =
+              !!data.search && data.replace !== undefined;
+            return hasPatch || hasSearchReplace;
+          },
+          {
+            message:
+              'Either "patch" or both "search" and "replace" must be provided',
+          },
+        ),
+    )
+    .describe(
+      'File changes as either search/replace entries or unified git diffs (one entry per file path)',
+    ),
+});
 
 /**
  * Schema for listing commits on a branch
  */
 export const ListCommitsSchema = z.object({
-  projectId: z
-    .string()
-    .optional()
-    .describe(`The ID or name of the project (Default: ${defaultProject})`),
-  organizationId: z
-    .string()
-    .optional()
-    .describe(`The ID or name of the organization (Default: ${defaultOrg})`),
+  projectId: z.string().optional().describe(defaultProjectDesc),
+  organizationId: z.string().optional().describe(defaultOrgDesc),
   repositoryId: z.string().describe('The ID or name of the repository'),
-  branchName: z.string().describe('Branch name to list commits from'),
+  branchName: z
+    .string()
+    .describe(
+      'Plain branch name without the "refs/heads/" prefix (such as "main") to list commits from',
+    ),
   top: z
     .number()
     .int()
     .min(1)
     .max(100)
     .optional()
-    .describe('Maximum number of commits to return (Default: 10)'),
+    .describe('Maximum number of commits to return (1-100, default: 10)'),
   skip: z
     .number()
     .int()
     .min(0)
     .optional()
-    .describe('Number of commits to skip from the newest'),
+    .describe('Number of commits to skip from the newest (>= 0)'),
 });
+
+/**
+ * Schema for listing branches in a repository
+ */
+export const ListBranchesSchema = z
+  .object({
+    projectId: z.string().optional().describe(defaultProjectDesc),
+    organizationId: z.string().optional().describe(defaultOrgDesc),
+    repositoryId: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('The ID or name of the repository'),
+    filter: z
+      .string()
+      .optional()
+      .describe(
+        'Optional branch name prefix filter (for example, "feature/" or "heads/feature/"). Automatically scoped to heads/. Cannot be combined with includeMyBranches: true.',
+      ),
+    filterContains: z
+      .string()
+      .optional()
+      .describe('Optional substring filter for branch names'),
+    includeMyBranches: z
+      .boolean()
+      .optional()
+      .describe(
+        'Return only branches created by the authenticated caller. Cannot be combined with filter.',
+      ),
+    includeStatuses: z
+      .boolean()
+      .optional()
+      .describe('Include Git commit statuses on each branch'),
+    latestStatusesOnly: z
+      .boolean()
+      .optional()
+      .describe(
+        'Return only the latest status per context (requires includeStatuses: true)',
+      ),
+    includeStats: z
+      .boolean()
+      .optional()
+      .describe(
+        'Enrich branches with aheadCount, behindCount, isBaseVersion, and tip commit from stats/branches',
+      ),
+    top: z
+      .number()
+      .int()
+      .min(1)
+      .max(1000)
+      .optional()
+      .describe(
+        'Maximum number of branches to return per page (1 to 1000, supported on Azure DevOps Services and Server 2020+)',
+      ),
+    continuationToken: z
+      .string()
+      .optional()
+      .describe(
+        'Continuation token from a previous list_branches response (supported on Azure DevOps Services and Server 2020+)',
+      ),
+  })
+  .superRefine((data, ctx) => {
+    if (
+      data.includeMyBranches === true &&
+      typeof data.filter === 'string' &&
+      data.filter.trim().length > 0
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message:
+          'Cannot combine filter with includeMyBranches: true (mutually exclusive in Azure DevOps Git Refs API)',
+        path: ['filter'],
+      });
+    }
+    if (data.latestStatusesOnly === true && data.includeStatuses !== true) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'latestStatusesOnly requires includeStatuses to be true',
+        path: ['latestStatusesOnly'],
+      });
+    }
+  });

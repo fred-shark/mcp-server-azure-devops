@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { defaultProject, defaultOrg } from '../../utils/environment';
+
+const projectIdDescription =
+  'The ID or name of the project (defaults to AZURE_DEVOPS_DEFAULT_PROJECT)';
+const organizationIdDescription =
+  'Organization (Azure DevOps Services) or collection (Azure DevOps Server) override (defaults to configured organization or collection)';
 
 /**
  * Schema for getting a work item
@@ -10,7 +14,7 @@ export const GetWorkItemSchema = z.object({
     .enum(['none', 'relations', 'fields', 'links', 'all'])
     .optional()
     .describe(
-      'The level of detail to include in the response. Defaults to "all" if not specified.',
+      'The level of detail to include in the response: "none", "relations", "fields", "links", or "all". Defaults to "all" if not specified.',
     ),
 });
 
@@ -18,44 +22,47 @@ export const GetWorkItemSchema = z.object({
  * Schema for listing work items
  */
 export const ListWorkItemsSchema = z.object({
-  projectId: z
-    .string()
-    .optional()
-    .describe(`The ID or name of the project (Default: ${defaultProject})`),
-  organizationId: z
-    .string()
-    .optional()
-    .describe(`The ID or name of the organization (Default: ${defaultOrg})`),
+  projectId: z.string().optional().describe(projectIdDescription),
+  organizationId: z.string().optional().describe(organizationIdDescription),
   teamId: z.string().optional().describe('The ID of the team'),
-  queryId: z.string().optional().describe('ID of a saved work item query'),
+  queryId: z.string().optional().describe('GUID of a saved work item query'),
   wiql: z.string().optional().describe('Work Item Query Language (WIQL) query'),
   top: z.number().optional().describe('Maximum number of work items to return'),
   skip: z.number().optional().describe('Number of work items to skip'),
+  fields: z
+    .array(z.string())
+    .optional()
+    .describe(
+      'List of additional fields to include in the response beyond the defaults ' +
+        '(System.Id, System.Title, System.State, System.AssignedTo). ' +
+        'Use full field reference names, such as "Microsoft.VSTS.Scheduling.StoryPoints", ' +
+        '"System.IterationPath", or "System.AreaPath".',
+    ),
 });
 
 /**
  * Schema for creating a work item
  */
 export const CreateWorkItemSchema = z.object({
-  projectId: z
-    .string()
-    .optional()
-    .describe(`The ID or name of the project (Default: ${defaultProject})`),
-  organizationId: z
-    .string()
-    .optional()
-    .describe(`The ID or name of the organization (Default: ${defaultOrg})`),
+  projectId: z.string().optional().describe(projectIdDescription),
+  organizationId: z.string().optional().describe(organizationIdDescription),
   workItemType: z
     .string()
     .describe(
-      'The type of work item to create (e.g., "Task", "Bug", "User Story")',
+      'The type of work item to create (for example, "Task", "Bug", or "User Story")',
     ),
   title: z.string().describe('The title of the work item'),
   description: z
     .string()
     .optional()
     .describe(
-      'Work item description in HTML format. Multi-line text fields (i.e., System.History, AcceptanceCriteria, etc.) must use HTML format. Do not use CDATA tags.',
+      'Work item description. Defaults to HTML format. Set descriptionFormat to "markdown" to store and render as Markdown. Other multi-line text fields (such as System.History and AcceptanceCriteria) use HTML format by default. Do not use CDATA tags.',
+    ),
+  descriptionFormat: z
+    .enum(['html', 'markdown'])
+    .optional()
+    .describe(
+      'Format for the description field: "html" (default) or "markdown". Setting "markdown" instructs Azure DevOps to store and render System.Description as Markdown (cannot be reverted back to HTML once saved).',
     ),
   assignedTo: z
     .string()
@@ -71,11 +78,12 @@ export const CreateWorkItemSchema = z.object({
     .number()
     .optional()
     .describe('The ID of the parent work item to create a relationship with'),
+  tags: z.array(z.string()).optional().describe('Tags to add to the work item'),
   additionalFields: z
     .record(z.string(), z.any())
     .optional()
     .describe(
-      'Additional fields to set on the work item. Multi-line text fields (i.e., System.History, AcceptanceCriteria, etc.) must use HTML format. Do not use CDATA tags.',
+      'Additional Azure DevOps fields to set by reference name (fields not exposed as named parameters). Example for Bug severity: { "Microsoft.VSTS.Common.Severity": "1 - Critical" } (accepted values: "1 - Critical", "2 - High", "3 - Medium", "4 - Low"). Multi-line text fields (such as System.History and AcceptanceCriteria) must use HTML format. Do not use CDATA tags.',
     ),
 });
 
@@ -89,7 +97,13 @@ export const UpdateWorkItemSchema = z.object({
     .string()
     .optional()
     .describe(
-      'Work item description in HTML format. Multi-line text fields (i.e., System.History, AcceptanceCriteria, etc.) must use HTML format. Do not use CDATA tags.',
+      'Updated work item description. When descriptionFormat is omitted or "html", the field preserves its existing format (HTML or Markdown). Set descriptionFormat to "markdown" to store or switch System.Description to Markdown. Other multi-line text fields (such as System.History and AcceptanceCriteria) use HTML format by default. Do not use CDATA tags.',
+    ),
+  descriptionFormat: z
+    .enum(['html', 'markdown'])
+    .optional()
+    .describe(
+      'Format for the description field: omit or pass "html" to preserve the field\'s existing format (cannot revert a Markdown field back to HTML), or pass "markdown" to store/switch System.Description as Markdown (irreversible once saved).',
     ),
   assignedTo: z
     .string()
@@ -108,11 +122,23 @@ export const UpdateWorkItemSchema = z.object({
     .optional()
     .describe('The updated priority of the work item'),
   state: z.string().optional().describe('The updated state of the work item'),
+  tags: z
+    .array(z.string())
+    .optional()
+    .describe('Overwrite/set the complete set of tags'),
+  tagsToAdd: z
+    .array(z.string())
+    .optional()
+    .describe('List of tags to append to the work item'),
+  tagsToRemove: z
+    .array(z.string())
+    .optional()
+    .describe('List of tags to remove from the work item'),
   additionalFields: z
     .record(z.string(), z.any())
     .optional()
     .describe(
-      'Additional fields to update on the work item. Multi-line text fields (i.e., System.History, AcceptanceCriteria, etc.) must use HTML format. Do not use CDATA tags.',
+      'Additional Azure DevOps fields to update by reference name (fields not exposed as named parameters). Example for Bug severity: { "Microsoft.VSTS.Common.Severity": "1 - Critical" } (accepted values: "1 - Critical", "2 - High", "3 - Medium", "4 - Low"). Multi-line text fields (such as System.History and AcceptanceCriteria) must use HTML format. Do not use CDATA tags.',
     ),
 });
 
@@ -122,21 +148,17 @@ export const UpdateWorkItemSchema = z.object({
 export const ManageWorkItemLinkSchema = z.object({
   sourceWorkItemId: z.number().describe('The ID of the source work item'),
   targetWorkItemId: z.number().describe('The ID of the target work item'),
-  projectId: z
-    .string()
-    .optional()
-    .describe(`The ID or name of the project (Default: ${defaultProject})`),
-  organizationId: z
-    .string()
-    .optional()
-    .describe(`The ID or name of the organization (Default: ${defaultOrg})`),
+  projectId: z.string().optional().describe(projectIdDescription),
+  organizationId: z.string().optional().describe(organizationIdDescription),
   operation: z
     .enum(['add', 'remove', 'update'])
-    .describe('The operation to perform on the link'),
+    .describe(
+      'The operation to perform on the link: "add", "remove", or "update"',
+    ),
   relationType: z
     .string()
     .describe(
-      'The reference name of the relation type (e.g., "System.LinkTypes.Hierarchy-Forward")',
+      'The reference name of the relation type (for example, "System.LinkTypes.Hierarchy-Forward")',
     ),
   newRelationType: z
     .string()
@@ -147,3 +169,109 @@ export const ManageWorkItemLinkSchema = z.object({
     .optional()
     .describe('Optional comment explaining the link'),
 });
+
+/**
+ * Schema for getting work item comments
+ */
+export const GetWorkItemCommentsSchema = z.object({
+  workItemId: z.number().describe('The ID of the work item'),
+  projectId: z.string().optional().describe('The ID or name of the project'),
+  top: z.number().optional().describe('Maximum number of comments to return'),
+  continuationToken: z
+    .string()
+    .optional()
+    .describe('Continuation token to retrieve the next page of comments'),
+  includeDeleted: z.boolean().optional().describe('Include deleted comments'),
+  expand: z
+    .enum(['none', 'reactions', 'renderedText', 'all'])
+    .optional()
+    .default('all')
+    .describe(
+      'The level of detail to include in the comments response: "none", "reactions", "renderedText", or "all" (Default: "all")',
+    ),
+  order: z
+    .enum(['asc', 'desc'])
+    .optional()
+    .default('asc')
+    .describe(
+      'The order in which to sort the comments: "asc" or "desc" (Default: "asc")',
+    ),
+});
+
+/**
+ * Schema for adding a comment to a work item
+ */
+export const AddWorkItemCommentSchema = z.object({
+  workItemId: z
+    .number()
+    .int()
+    .positive()
+    .describe('The ID of the work item to add a comment to'),
+  text: z
+    .string()
+    .trim()
+    .min(1, 'Comment text must not be empty')
+    .describe(
+      'The comment text to post (must not be empty or whitespace-only)',
+    ),
+  projectId: z.string().optional().describe(projectIdDescription),
+  organizationId: z.string().optional().describe(organizationIdDescription),
+  format: z
+    .enum(['markdown', 'html'])
+    .optional()
+    .describe(
+      'Comment text format: "markdown" or "html". Transmitted as a query parameter when supported by the server (Azure DevOps Services / API version >= 7.1-preview.4) and omitted automatically on older servers that only support HTML comments.',
+    ),
+});
+
+/**
+ * Schema for getting work item revision history or a single revision
+ */
+export const GetWorkItemRevisionsSchema = z.object({
+  workItemId: z
+    .number()
+    .int()
+    .positive()
+    .describe('The ID of the work item to retrieve revisions for'),
+  projectId: z.string().optional().describe(projectIdDescription),
+  organizationId: z.string().optional().describe(organizationIdDescription),
+  revisionNumber: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe(
+      'Specific revision number to fetch. When provided, returns only that single revision.',
+    ),
+  top: z
+    .number()
+    .int()
+    .min(1)
+    .max(200)
+    .optional()
+    .default(50)
+    .describe(
+      'Maximum number of revisions to return (1-200, default: 50). Ignored when revisionNumber is provided.',
+    ),
+  skip: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe(
+      'Number of revisions to skip (non-negative integer). Ignored when revisionNumber is provided.',
+    ),
+  expand: z
+    .enum(['none', 'relations', 'fields', 'links', 'all'])
+    .optional()
+    .default('none')
+    .describe(
+      'The level of detail to include in the revision response: "none", "relations", "fields", "links", or "all" (default: "none")',
+    ),
+});
+
+export {
+  CreateWorkItemAttachmentSchema,
+  GetWorkItemAttachmentSchema,
+  DeleteWorkItemAttachmentSchema,
+} from './attachment-schemas.ts';

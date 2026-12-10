@@ -22,6 +22,11 @@ export interface RegisteredTool {
     ctx: ToolContext,
     rawArgs: unknown,
   ) => Promise<McpToolResult>;
+  /**
+   * Validate the arguments and run the handler, returning its value before
+   * MCP serialization (`execute` passes it through `formatToolResult`).
+   */
+  readonly invoke: (ctx: ToolContext, rawArgs: unknown) => Promise<unknown>;
   toDefinition(): ToolDefinition;
 }
 
@@ -100,7 +105,7 @@ function isTextContentBlock(
   );
 }
 
-function isMcpToolResult(value: unknown): value is McpToolResult {
+export function isMcpToolResult(value: unknown): value is McpToolResult {
   if (typeof value !== 'object' || value === null || !('content' in value)) {
     return false;
   }
@@ -168,16 +173,23 @@ export function defineTool<TSchema extends z.ZodType>(
         openWorldHint: spec.openWorld ?? true,
       };
 
+  const invoke = async (
+    ctx: ToolContext,
+    rawArgs: unknown,
+  ): Promise<unknown> => {
+    const parsed = spec.schema.parse(rawArgs ?? {});
+    return await spec.handler(ctx, parsed);
+  };
+
   return {
     name: spec.name,
     description: spec.description,
     schema: spec.schema,
     readOnly: spec.readOnly,
     annotations,
+    invoke,
     async execute(ctx: ToolContext, rawArgs: unknown): Promise<McpToolResult> {
-      const parsed = spec.schema.parse(rawArgs ?? {});
-      const result = await spec.handler(ctx, parsed);
-      return formatToolResult(result);
+      return formatToolResult(await invoke(ctx, rawArgs));
     },
     toDefinition(): ToolDefinition {
       if (!cachedDefinition) {

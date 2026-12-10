@@ -4,12 +4,11 @@
  * plus CLI-only workflows such as `task-context-collect`.
  */
 
-import { loadEnvFile } from '../shared/config/load-env.ts';
 import { printError } from './output-formatter.ts';
-import { buildProgram } from './program.ts';
+import { buildProgram, loadCliEnvFile } from './program.ts';
 
 async function main(): Promise<void> {
-  loadEnvFile();
+  loadCliEnvFile(process.argv.slice(2));
   const program = buildProgram();
   if (process.argv.length <= 2) {
     program.help();

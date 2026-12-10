@@ -1,9 +1,10 @@
-import type { McpToolResult } from '../registry/tool-registry.ts';
 import type { ToolContext } from '../session/azure-devops-session.ts';
 import {
   parseBooleanOption,
   parseCsvList,
   resolveEnabledTools,
+  resolveSelectedToolsets,
+  TOOLSET_NAMES,
 } from '../config/tool-filter.ts';
 import type { ToolFilterOptions, ToolsetName } from '../config/tool-filter.ts';
 import { getFeatureModules } from '../../server.ts';
@@ -22,7 +23,8 @@ export interface CliToolDefinition {
   readonly description: string;
   readonly readOnly: boolean;
   readonly inputSchema: JsonSchemaObject;
-  readonly execute: (ctx: ToolContext, args: unknown) => Promise<McpToolResult>;
+  /** Validate the arguments and return the handler's value unserialized. */
+  readonly invoke: (ctx: ToolContext, args: unknown) => Promise<unknown>;
 }
 
 /**
@@ -51,7 +53,7 @@ function loadRegistry(): Partial<Record<ToolsetName, CliToolDefinition[]>> {
       description: tool.description,
       readOnly: tool.readOnly,
       inputSchema: tool.toDefinition().inputSchema,
-      execute: (ctx, args) => tool.execute(ctx, args),
+      invoke: (ctx, args) => tool.invoke(ctx, args),
     }));
   }
   return registry;
@@ -85,19 +87,31 @@ export function resolveCliTools(
 ): CliToolCatalog {
   const registry = loadRegistry();
   const catalog = resolveEnabledTools(registry, options);
+  const selectedToolsets = new Set(resolveSelectedToolsets(options.toolsets));
+  const enabledTools =
+    options.enabledTools && options.enabledTools.length > 0
+      ? new Set(options.enabledTools.map((t) => t.trim()))
+      : undefined;
+  const disabledTools = new Set(options.disabledTools?.map((t) => t.trim()));
   const blocked = new Map<string, string>();
 
-  for (const name of catalog.allToolNames) {
-    if (catalog.readOnlyBlockedNames.has(name)) {
-      blocked.set(
-        name,
-        `Tool '${name}' is disabled because read-only mode is on (AZURE_DEVOPS_READ_ONLY=true).`,
-      );
-    } else if (!catalog.enabledToolNames.has(name)) {
-      blocked.set(
-        name,
-        `Tool '${name}' is disabled by AZURE_DEVOPS_TOOLSETS, AZURE_DEVOPS_ENABLED_TOOLS, or AZURE_DEVOPS_DISABLED_TOOLS.`,
-      );
+  // Name the first setting that removed each tool, in resolveEnabledTools order.
+  for (const toolset of TOOLSET_NAMES) {
+    for (const { name } of registry[toolset] ?? []) {
+      if (catalog.enabledToolNames.has(name)) {
+        continue;
+      }
+      let reason: string;
+      if (!selectedToolsets.has(toolset)) {
+        reason = `its toolset '${toolset}' is not selected by AZURE_DEVOPS_TOOLSETS`;
+      } else if (enabledTools && !enabledTools.has(name)) {
+        reason = 'it is not listed in AZURE_DEVOPS_ENABLED_TOOLS';
+      } else if (disabledTools.has(name)) {
+        reason = 'it is listed in AZURE_DEVOPS_DISABLED_TOOLS';
+      } else {
+        reason = 'read-only mode is on (AZURE_DEVOPS_READ_ONLY=true)';
+      }
+      blocked.set(name, `Tool '${name}' is disabled because ${reason}.`);
     }
   }
 

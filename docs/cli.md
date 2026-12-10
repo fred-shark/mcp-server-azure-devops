@@ -2,7 +2,22 @@
 
 <!-- doc-meta: mode=reference, audience=USER -->
 
-The package ships a second binary, `azdevops-cli`, that exposes every MCP tool as a terminal command and adds CLI-only workflows such as `task-context-collect`. It reads the same environment variables as the MCP server (`AZURE_DEVOPS_ORG_URL`, `AZURE_DEVOPS_AUTH_METHOD`, `AZURE_DEVOPS_PAT`, `AZURE_DEVOPS_DEFAULT_PROJECT`, `AZURE_DEVOPS_API_VERSION`) and loads `.env` from the current directory.
+The package ships a second binary, `azdevops-cli`, that exposes every MCP tool as a terminal command and adds CLI-only workflows such as `task-context-collect`. It reads the same environment variables as the MCP server (`AZURE_DEVOPS_ORG_URL`, `AZURE_DEVOPS_AUTH_METHOD`, `AZURE_DEVOPS_PAT`, `AZURE_DEVOPS_DEFAULT_PROJECT`, `AZURE_DEVOPS_API_VERSION`).
+
+## Load settings from a file
+
+The CLI loads settings from a file in the same order as the MCP server:
+
+1. `--config <path>`, given before the command name, loads that file.
+2. Else, `AZURE_DEVOPS_ENV_FILE` names the file to load.
+3. Else, the CLI loads `.env` from the current directory if it exists.
+
+A file given with `--config` or `AZURE_DEVOPS_ENV_FILE` must exist, or the CLI stops with an error. Variables that the shell already sets keep their values.
+
+```bash
+azdevops-cli --config ~/ado/onprem.env list-projects
+AZURE_DEVOPS_ENV_FILE=~/ado/onprem.env azdevops-cli list-projects
+```
 
 ## Run the CLI
 
@@ -48,7 +63,9 @@ The CLI selects tools with the same environment variables as the MCP server:
 - `AZURE_DEVOPS_TOOLSETS` limits the tools to the listed toolsets.
 - `AZURE_DEVOPS_ENABLED_TOOLS` and `AZURE_DEVOPS_DISABLED_TOOLS` allow or block single tools.
 
-A command for a removed tool does not show in help. It exits with status 1 and tells you which setting removed it. The `task-context-collect` command stays available in read-only mode because it only reads from Azure DevOps.
+A command for a removed tool does not show in help. It exits with status 1 and tells you which setting removed it.
+
+Read-only mode also blocks `task-context-collect`. That command writes the evidence pack to disk and deletes old files in its output directory.
 
 The CLI does not offer `poll_events`. That tool reads the event buffer of a running MCP server, and each CLI run starts with an empty buffer. Call `poll_events` through the MCP server.
 
@@ -56,7 +73,7 @@ The CLI does not offer `poll_events`. That tool reads the event buffer of a runn
 
 - `--output json` (default) prints compact JSON, and `--output pretty` prints indented JSON.
 - `--quiet` forces compact JSON.
-- Text results, such as wiki page content, print unchanged.
+- Text results, such as wiki page content, print unchanged with every output format. The CLI does not parse text that looks like JSON.
 
 Errors print as JSON to stderr, and the command exits with status 1.
 

@@ -1,4 +1,5 @@
 import { Command, Option } from 'commander';
+import { isMcpToolResult } from '../shared/registry/tool-registry.ts';
 import type { ToolContext } from '../shared/session/azure-devops-session.ts';
 import type { CliToolDefinition } from '../shared/cli-utils/tool-loader.ts';
 import { schemaToCliOptions } from './zod-parser.ts';
@@ -106,36 +107,23 @@ export function toToolArgs(
 }
 
 /**
- * Execute a tool and return its result.
- *
- * Tools return either a value serialized by `formatToolResult` (indented JSON)
- * or text such as wiki page content. The text is parsed back into a value only
- * when re-serializing that value reproduces it exactly, so text results are
- * returned unchanged (for example, a page containing `9007199254740993`).
+ * Execute a tool and return the handler's value before MCP serialization,
+ * so the CLI prints text results (such as wiki page content) unchanged and
+ * serializes object results only once, with the chosen `--output` format.
+ * A handler that returns an MCP result yields its text.
  */
 export async function executeTool(
   tool: CliToolDefinition,
   ctx: ToolContext,
   args: Record<string, unknown>,
 ): Promise<unknown> {
-  const result = await tool.execute(ctx, args);
-  const text = result.content.map((part) => part.text).join('\n');
-  if (result.isError) {
+  const value = await tool.invoke(ctx, args);
+  if (!isMcpToolResult(value)) {
+    return value;
+  }
+  const text = value.content.map((part) => part.text).join('\n');
+  if (value.isError) {
     throw new CliToolError(text);
   }
-  return parseCanonicalJson(text);
-}
-
-/**
- * Parse `text` only if it is exactly `JSON.stringify(value, null, 2)` of the
- * parsed value; otherwise return the text unchanged.
- */
-export function parseCanonicalJson(text: string): unknown {
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return text;
-  }
-  return JSON.stringify(value, null, 2) === text ? value : text;
+  return text;
 }

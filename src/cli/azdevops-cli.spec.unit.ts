@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import type { Command } from 'commander';
+import { z } from 'zod';
 import { getFeatureModules } from '../server.ts';
 import {
   CLI_UNSUPPORTED_TOOLS,
@@ -8,14 +12,10 @@ import {
   resolveCliTools,
 } from '../shared/cli-utils/tool-loader.ts';
 import type { CliToolDefinition } from '../shared/cli-utils/tool-loader.ts';
-import {
-  createCommand,
-  executeTool,
-  parseCanonicalJson,
-  toToolArgs,
-} from './commander.ts';
+import { defineTool } from '../shared/registry/tool-registry.ts';
+import { createCommand, executeTool, toToolArgs } from './commander.ts';
 import { formatOutput } from './output-formatter.ts';
-import { buildProgram } from './program.ts';
+import { buildProgram, findConfigArg, loadCliEnvFile } from './program.ts';
 import {
   propertyNameToFlag,
   schemaPropertyToCliOption,
@@ -93,7 +93,26 @@ void describe('azdevops-cli tool catalog', () => {
     assert.ok(names.has('list_wiki_pages'));
     assert.ok(!names.has('create_wiki'));
     assert.ok(!names.has('get_me'));
-    assert.match(catalog.blocked.get('get_me') ?? '', /disabled/);
+    assert.match(
+      catalog.blocked.get('get_me') ?? '',
+      /toolset 'users' is not selected by AZURE_DEVOPS_TOOLSETS/,
+    );
+    assert.match(
+      catalog.blocked.get('create_wiki') ?? '',
+      /listed in AZURE_DEVOPS_DISABLED_TOOLS/,
+    );
+  });
+
+  void it('names AZURE_DEVOPS_ENABLED_TOOLS when the allowlist removes a tool', () => {
+    const catalog = resolveCliTools({ enabledTools: ['get_me'] });
+    assert.deepEqual(
+      catalog.tools.map((tool) => tool.name),
+      ['get_me'],
+    );
+    assert.match(
+      catalog.blocked.get('list_projects') ?? '',
+      /not listed in AZURE_DEVOPS_ENABLED_TOOLS/,
+    );
   });
 
   void it('reads the filter from the same environment variables as the server', () => {
@@ -154,6 +173,16 @@ void describe('azdevops-cli program', () => {
     );
     assert.equal(process.exitCode, 1);
     assert.match(stderr.join(''), /read-only mode/);
+  });
+
+  void it('disables task-context-collect in read-only mode', async () => {
+    const program = buildProgram({ readOnly: true });
+    assert.ok(!commandNames(program, false).includes('task-context-collect'));
+    await program.parseAsync(['task-context-collect', '--work-item-id', '1'], {
+      from: 'user',
+    });
+    assert.equal(process.exitCode, 1);
+    assert.match(stderr.join(''), /writes and deletes files/);
   });
 });
 
@@ -272,47 +301,162 @@ void describe('azdevops-cli option mapping', () => {
 });
 
 void describe('azdevops-cli execution', () => {
-  const fakeTool = (text: string, isError?: boolean): CliToolDefinition => ({
+  const fakeTool = (value: unknown): CliToolDefinition => ({
     name: 'fake_tool',
     description: 'fake',
     readOnly: true,
     inputSchema: { type: 'object', properties: {} },
-    execute: () =>
-      Promise.resolve({
-        content: [{ type: 'text', text }],
-        ...(isError ? { isError } : {}),
-      }),
+    invoke: () => Promise.resolve(value),
   });
-  const ctx = {} as Parameters<CliToolDefinition['execute']>[0];
+  const ctx = {} as Parameters<CliToolDefinition['invoke']>[0];
 
-  void it('parses JSON produced by formatToolResult', async () => {
-    assert.deepEqual(
-      await executeTool(fakeTool(JSON.stringify({ a: 1 }, null, 2)), ctx, {}),
-      { a: 1 },
+  void it('returns object results unserialized', async () => {
+    assert.deepEqual(await executeTool(fakeTool({ a: 1 }), ctx, {}), { a: 1 });
+  });
+
+  void it('prints text results unchanged with every output format', async () => {
+    const texts = [
+      'plain',
+      '9007199254740993',
+      '"hello"',
+      '{\n  "a": 1\n}',
+      '{"a":1}',
+      '[link](https://example.com)',
+    ];
+    for (const text of texts) {
+      const result = await executeTool(fakeTool(text), ctx, {});
+      assert.equal(result, text);
+      assert.equal(formatOutput(result), text);
+      assert.equal(formatOutput(result, 'pretty'), text);
+      assert.equal(formatOutput(result, 'json', true), text);
+    }
+  });
+
+  void it('keeps text that a registered tool handler returns', async () => {
+    const page = '"hello"';
+    const registered = defineTool({
+      name: 'get_text',
+      description: 'Return page text',
+      schema: z.object({ id: z.string() }),
+      readOnly: true,
+      handler: (_ctx, input) => Promise.resolve(`${page}${input.id}`),
+    });
+    const tool: CliToolDefinition = {
+      name: registered.name,
+      description: 'Return page text',
+      readOnly: true,
+      inputSchema: { type: 'object', properties: {} },
+      invoke: (toolCtx, args) => registered.invoke(toolCtx, args),
+    };
+    const result = await executeTool(tool, ctx, { id: '' });
+    assert.equal(result, page);
+    assert.equal(formatOutput(result, 'pretty'), page);
+  });
+
+  void it('returns the text of MCP results and throws on MCP errors', async () => {
+    assert.equal(
+      await executeTool(
+        fakeTool({ content: [{ type: 'text', text: 'done' }] }),
+        ctx,
+        {},
+      ),
+      'done',
+    );
+    await assert.rejects(
+      executeTool(
+        fakeTool({ content: [{ type: 'text', text: 'boom' }], isError: true }),
+        ctx,
+        {},
+      ),
+      /boom/,
     );
   });
 
-  void it('returns text results unchanged', async () => {
-    for (const text of [
-      'plain',
-      '9007199254740993',
-      '{"a":1}',
-      '[link](https://example.com)',
-      '1.0',
-    ]) {
-      assert.equal(await executeTool(fakeTool(text), ctx, {}), text);
-    }
-    assert.equal(parseCanonicalJson('9007199254740993'), '9007199254740993');
-  });
-
-  void it('throws on MCP error results', async () => {
-    await assert.rejects(executeTool(fakeTool('boom', true), ctx, {}), /boom/);
-  });
-
-  void it('formats output', () => {
+  void it('formats object output', () => {
     assert.equal(formatOutput({ a: 1 }), '{"a":1}');
     assert.equal(formatOutput({ a: 1 }, 'pretty'), '{\n  "a": 1\n}');
     assert.equal(formatOutput({ a: 1 }, 'pretty', true), '{"a":1}');
-    assert.equal(formatOutput('text', 'pretty'), 'text');
+  });
+});
+
+void describe('azdevops-cli configuration loading', () => {
+  const managedKeys = [
+    'AZURE_DEVOPS_READ_ONLY',
+    'AZURE_DEVOPS_ENV_FILE',
+    'AZURE_DEVOPS_CLI_TEST_MARKER',
+  ];
+  let saved: Record<string, string | undefined>;
+  let dir: string;
+
+  beforeEach(() => {
+    saved = Object.fromEntries(managedKeys.map((k) => [k, process.env[k]]));
+    for (const key of managedKeys) {
+      delete process.env[key];
+    }
+    dir = mkdtempSync(path.join(os.tmpdir(), 'azdevops-cli-'));
+  });
+
+  afterEach(() => {
+    for (const key of managedKeys) {
+      if (saved[key] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = saved[key];
+      }
+    }
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const writeEnvFile = (name: string, content: string): string => {
+    const file = path.join(dir, name);
+    writeFileSync(file, content);
+    return file;
+  };
+
+  void it('finds --config only among global options', () => {
+    assert.equal(findConfigArg(['--config', 'a.env', 'get-me']), 'a.env');
+    assert.equal(
+      findConfigArg(['--output', 'pretty', '--config=b.env']),
+      'b.env',
+    );
+    assert.equal(findConfigArg(['get-me', '--config', 'c.env']), undefined);
+    assert.equal(findConfigArg(['--output', '--config', 'get-me']), undefined);
+  });
+
+  void it('applies read-only mode from AZURE_DEVOPS_ENV_FILE', () => {
+    process.env.AZURE_DEVOPS_ENV_FILE = writeEnvFile(
+      'ado.env',
+      'AZURE_DEVOPS_READ_ONLY=true\n',
+    );
+    loadCliEnvFile([]);
+    const names = commandNames(buildProgram(), false);
+    assert.ok(!names.includes('merge-pull-request'));
+    assert.ok(!names.includes('create-work-item'));
+    assert.ok(!names.includes('task-context-collect'));
+    assert.ok(names.includes('get-me'));
+  });
+
+  void it('prefers --config over AZURE_DEVOPS_ENV_FILE and keeps process env values', () => {
+    process.env.AZURE_DEVOPS_ENV_FILE = writeEnvFile(
+      'env-file.env',
+      'AZURE_DEVOPS_CLI_TEST_MARKER=env-file\n',
+    );
+    const configFile = writeEnvFile(
+      'config.env',
+      'AZURE_DEVOPS_CLI_TEST_MARKER=config\nAZURE_DEVOPS_READ_ONLY=true\n',
+    );
+    loadCliEnvFile(['--config', configFile, 'get-me']);
+    assert.equal(process.env.AZURE_DEVOPS_CLI_TEST_MARKER, 'config');
+
+    process.env.AZURE_DEVOPS_READ_ONLY = 'false';
+    loadCliEnvFile(['--config', configFile]);
+    assert.equal(process.env.AZURE_DEVOPS_READ_ONLY, 'false');
+  });
+
+  void it('fails when the explicit file does not exist', () => {
+    assert.throws(
+      () => loadCliEnvFile(['--config', path.join(dir, 'missing.env')]),
+      /Environment file not found/,
+    );
   });
 });

@@ -1,137 +1,105 @@
-export { getWikis, GetWikisSchema } from './get-wikis';
-export { getWikiPage, GetWikiPageSchema } from './get-wiki-page';
-export { createWiki, CreateWikiSchema, WikiType } from './create-wiki';
-export { updateWikiPage, UpdateWikiPageSchema } from './update-wiki-page';
-export { listWikiPages, ListWikiPagesSchema } from './list-wiki-pages';
-export { createWikiPage, CreateWikiPageSchema } from './create-wiki-page';
+export * from './schemas.ts';
+export * from './wiki-client.ts';
+export { getWikis } from './get-wikis/feature.ts';
+export { getWikiPage } from './get-wiki-page/feature.ts';
+export { createWiki } from './create-wiki/feature.ts';
+export { updateWikiPage } from './update-wiki-page/feature.ts';
+export { listWikiPages } from './list-wiki-pages/feature.ts';
+export { createWikiPage } from './create-wiki-page/feature.ts';
 
-// Export tool definitions
-export * from './tool-definitions';
-
-// New exports for request handling
-import { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
-import { WebApi } from 'azure-devops-node-api';
+import { defineTool } from '../../shared/registry/tool-registry.ts';
+import type { FeatureModule } from '../../shared/registry/tool-registry.ts';
 import {
-  RequestIdentifier,
-  RequestHandler,
-} from '../../shared/types/request-handler';
-import { defaultProject, defaultOrg } from '../../utils/environment';
-import {
-  GetWikisSchema,
-  GetWikiPageSchema,
-  CreateWikiSchema,
-  UpdateWikiPageSchema,
-  ListWikiPagesSchema,
   CreateWikiPageSchema,
-  getWikis,
-  getWikiPage,
-  createWiki,
-  updateWikiPage,
-  listWikiPages,
-  createWikiPage,
-} from './';
+  CreateWikiSchema,
+  GetWikiPageSchema,
+  GetWikisSchema,
+  ListWikiPagesSchema,
+  UpdateWikiPageSchema,
+} from './schemas.ts';
+import { getWikis } from './get-wikis/feature.ts';
+import { getWikiPage } from './get-wiki-page/feature.ts';
+import { createWiki } from './create-wiki/feature.ts';
+import { updateWikiPage } from './update-wiki-page/feature.ts';
+import { listWikiPages } from './list-wiki-pages/feature.ts';
+import { createWikiPage } from './create-wiki-page/feature.ts';
 
-/**
- * Checks if the request is for the wikis feature
- */
-export const isWikisRequest: RequestIdentifier = (
-  request: CallToolRequest,
-): boolean => {
-  const toolName = request.params.name;
-  return [
-    'get_wikis',
-    'get_wiki_page',
-    'create_wiki',
-    'update_wiki_page',
-    'list_wiki_pages',
-    'create_wiki_page',
-  ].includes(toolName);
-};
-
-/**
- * Handles wikis feature requests
- */
-export const handleWikisRequest: RequestHandler = async (
-  connection: WebApi,
-  request: CallToolRequest,
-): Promise<{ content: Array<{ type: string; text: string }> }> => {
-  switch (request.params.name) {
-    case 'get_wikis': {
-      const args = GetWikisSchema.parse(request.params.arguments);
-      const result = await getWikis(connection, {
-        organizationId: args.organizationId ?? defaultOrg,
-        projectId: args.projectId ?? defaultProject,
-      });
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    case 'get_wiki_page': {
-      const args = GetWikiPageSchema.parse(request.params.arguments);
-      const result = await getWikiPage({
-        organizationId: args.organizationId ?? defaultOrg,
-        projectId: args.projectId ?? defaultProject,
-        wikiId: args.wikiId,
-        pagePath: args.pagePath,
-      });
-      return {
-        content: [{ type: 'text', text: result }],
-      };
-    }
-    case 'create_wiki': {
-      const args = CreateWikiSchema.parse(request.params.arguments);
-      const result = await createWiki(connection, {
-        organizationId: args.organizationId ?? defaultOrg,
-        projectId: args.projectId ?? defaultProject,
-        name: args.name,
-        type: args.type,
-        repositoryId: args.repositoryId ?? undefined,
-        mappedPath: args.mappedPath ?? undefined,
-      });
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    case 'update_wiki_page': {
-      const args = UpdateWikiPageSchema.parse(request.params.arguments);
-      const result = await updateWikiPage({
-        organizationId: args.organizationId ?? defaultOrg,
-        projectId: args.projectId ?? defaultProject,
-        wikiId: args.wikiId,
-        pagePath: args.pagePath,
-        content: args.content,
-        comment: args.comment,
-      });
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    case 'list_wiki_pages': {
-      const args = ListWikiPagesSchema.parse(request.params.arguments);
-      const result = await listWikiPages({
-        organizationId: args.organizationId ?? defaultOrg,
-        projectId: args.projectId ?? defaultProject,
-        wikiId: args.wikiId,
-      });
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    case 'create_wiki_page': {
-      const args = CreateWikiPageSchema.parse(request.params.arguments);
-      const result = await createWikiPage({
-        organizationId: args.organizationId ?? defaultOrg,
-        projectId: args.projectId ?? defaultProject,
-        wikiId: args.wikiId,
-        pagePath: args.pagePath,
-        content: args.content,
-        comment: args.comment,
-      });
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    default:
-      throw new Error(`Unknown wikis tool: ${request.params.name}`);
-  }
+export const wikisFeature: FeatureModule = {
+  toolset: 'wikis',
+  tools: [
+    defineTool({
+      name: 'get_wikis',
+      description: 'Get details of wikis in a project',
+      schema: GetWikisSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const orgId = args.organizationId ?? undefined;
+        const connection = await ctx.getWebApi(orgId);
+        return await getWikis(connection, {
+          organizationId: orgId,
+          projectId: ctx.resolveOptionalProjectId(args.projectId ?? undefined),
+        });
+      },
+    }),
+    defineTool({
+      name: 'get_wiki_page',
+      description:
+        'Get the content of a wiki page by path (use search_wiki to find pages by keyword or list_wiki_pages to browse page paths)',
+      schema: GetWikiPageSchema,
+      readOnly: true,
+      handler: (ctx, args) =>
+        getWikiPage(
+          {
+            organizationId: args.organizationId ?? undefined,
+            projectId: args.projectId ?? undefined,
+            wikiId: args.wikiId,
+            pagePath: args.pagePath,
+          },
+          ctx,
+        ),
+    }),
+    defineTool({
+      name: 'create_wiki',
+      description: 'Create a new wiki in the project',
+      schema: CreateWikiSchema,
+      readOnly: false,
+      destructive: false,
+      idempotent: false,
+      handler: (ctx, args) =>
+        createWiki(ctx, {
+          organizationId: args.organizationId ?? undefined,
+          projectId: args.projectId ?? undefined,
+          name: args.name,
+          type: args.type,
+          repositoryId: args.repositoryId ?? undefined,
+          mappedPath: args.mappedPath ?? undefined,
+        }),
+    }),
+    defineTool({
+      name: 'update_wiki_page',
+      description: 'Update content of a wiki page',
+      schema: UpdateWikiPageSchema,
+      readOnly: false,
+      destructive: true,
+      idempotent: true,
+      handler: (ctx, args) => updateWikiPage(args, ctx),
+    }),
+    defineTool({
+      name: 'list_wiki_pages',
+      description: 'List pages within an Azure DevOps wiki',
+      schema: ListWikiPagesSchema,
+      readOnly: true,
+      handler: (ctx, args) => listWikiPages(args, ctx),
+    }),
+    defineTool({
+      name: 'create_wiki_page',
+      description:
+        'Create a new page in a wiki. If the page already exists at the specified path, it will be updated.',
+      schema: CreateWikiPageSchema,
+      readOnly: false,
+      destructive: true,
+      idempotent: true,
+      handler: (ctx, args) => createWikiPage(args, ctx),
+    }),
+  ],
 };

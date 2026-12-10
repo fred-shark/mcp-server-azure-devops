@@ -172,7 +172,9 @@ function emptyChangedFilesSummary(): ChangedFilesSummary {
 
 export function classifyChangedFile(filePath: string): string {
   const lower = filePath.toLowerCase();
-  if (/\.(test|spec)\.|(^|\/)tests?\//.test(lower)) return 'tests';
+  if (/\.(test|spec)\.|(^|\/)tests?\//.test(lower)) {
+    return 'tests';
+  }
   if (/migration|migrations|\.sql$|database|db\//.test(lower)) {
     return 'db/migrations';
   }
@@ -182,7 +184,9 @@ export function classifyChangedFile(filePath: string): string {
   if (/docker|helm|charts?|deploy|k8s|pipeline/.test(lower)) {
     return 'deployment';
   }
-  if (/readme|docs?\/|\.md$/.test(lower)) return 'docs';
+  if (/readme|docs?\/|\.md$/.test(lower)) {
+    return 'docs';
+  }
   if (/\.(tsx|jsx|vue|scss|css|html)$|frontend|client|ui\//.test(lower)) {
     return 'frontend';
   }
@@ -194,17 +198,27 @@ export function classifyChangedFile(filePath: string): string {
 
 export function classifyCommitMessage(message: string): CommitMessageCategory {
   const lower = message.toLowerCase();
-  if (/^merge\b|merge branch|merge pull request/.test(lower)) return 'merge';
-  if (/fix|bug|исправ/.test(lower)) return 'bug fix';
-  if (/test|spec|тест/.test(lower)) return 'tests';
-  if (/refactor|cleanup|рефактор/.test(lower)) return 'refactoring';
+  if (/^merge\b|merge branch|merge pull request/.test(lower)) {
+    return 'merge';
+  }
+  if (/fix|bug|исправ/.test(lower)) {
+    return 'bug fix';
+  }
+  if (/test|spec|тест/.test(lower)) {
+    return 'tests';
+  }
+  if (/refactor|cleanup|рефактор/.test(lower)) {
+    return 'refactoring';
+  }
   if (/config|settings|appsettings|yaml|yml|конфиг/.test(lower)) {
     return 'configuration';
   }
   if (/migration|sql|database|db|миграц/.test(lower)) {
     return 'database/migrations';
   }
-  if (/doc|readme|докум/.test(lower)) return 'documentation';
+  if (/doc|readme|докум/.test(lower)) {
+    return 'documentation';
+  }
   if (/add|implement|feature|добав|реализ/.test(lower)) {
     return 'feature implementation';
   }
@@ -222,11 +236,18 @@ export function detectDocumentType(
   if (haystack.includes('техническое задание') || /\bтз\b/.test(haystack)) {
     return 'техническое задание';
   }
-  if (haystack.includes('техническое решение')) return 'техническое решение';
-  if (haystack.includes('архитектурное решение'))
+  if (haystack.includes('техническое решение')) {
+    return 'техническое решение';
+  }
+  if (haystack.includes('архитектурное решение')) {
     return 'архитектурное решение';
-  if (haystack.includes('adr')) return 'ADR';
-  if (haystack.includes('инструкция')) return 'инструкция';
+  }
+  if (haystack.includes('adr')) {
+    return 'ADR';
+  }
+  if (haystack.includes('инструкция')) {
+    return 'инструкция';
+  }
   return 'прочее';
 }
 
@@ -258,24 +279,36 @@ export function detectWikiPriority(input: {
 }
 
 function normalizeChangedPath(value: string | undefined): string | undefined {
-  if (!value) return undefined;
+  if (!value) {
+    return undefined;
+  }
   const trimmed = value.trim();
-  if (!trimmed || trimmed === 'Pull Request Changes') return undefined;
+  if (!trimmed || trimmed === 'Pull Request Changes') {
+    return undefined;
+  }
   return trimmed.replace(/^a\//, '').replace(/^b\//, '');
 }
 
 function detectSignals(line: string): string[] {
   const lower = line.toLowerCase();
   const signals: string[] = [];
-  if (/controller|api|endpoint|route/.test(lower))
+  if (/controller|api|endpoint|route/.test(lower)) {
     signals.push('controller/api/endpoint');
-  if (/dto|contract|schema|request|response/.test(lower))
+  }
+  if (/dto|contract|schema|request|response/.test(lower)) {
     signals.push('dto/contract');
-  if (/migration|sql|database|db/.test(lower)) signals.push('migration/sql/db');
-  if (/test|spec/.test(lower)) signals.push('test/spec');
-  if (/pipeline|\.ya?ml|azure-pipelines/.test(lower))
+  }
+  if (/migration|sql|database|db/.test(lower)) {
+    signals.push('migration/sql/db');
+  }
+  if (/test|spec/.test(lower)) {
+    signals.push('test/spec');
+  }
+  if (/pipeline|\.ya?ml|azure-pipelines/.test(lower)) {
     signals.push('pipeline/yaml');
-  if (/appsettings|config|settings/.test(lower))
+  }
+  if (/appsettings|config|settings/.test(lower)) {
     signals.push('config/appsettings');
+  }
   return signals;
 }

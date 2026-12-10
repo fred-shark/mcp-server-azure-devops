@@ -1,16 +1,30 @@
-/**
- * Authentication module for Azure DevOps
- *
- * This module provides authentication functionality for Azure DevOps API.
- * It supports multiple authentication methods:
- * - Personal Access Token (PAT)
- * - Azure Identity (DefaultAzureCredential)
- * - Azure CLI (AzureCliCredential)
- */
-
 export {
+  AZURE_DEVOPS_RESOURCE_ID,
   AuthenticationMethod,
-  AuthConfig,
+  classifyConnectionError,
   createAuthClient,
-} from './auth-factory';
-export { AzureDevOpsClient } from './client-factory';
+  createAuthProvider,
+  createBasicAuthHeader,
+  formatOrgUrlForLog,
+  isCredentialAuthFailure,
+  isLocationLookupFailure,
+  normalizeAuthMethod,
+} from './auth-factory.ts';
+export type {
+  AuthConfig,
+  AuthProvider,
+  TokenCredentialLike,
+} from './auth-factory.ts';
+export {
+  createEntraRequestAuthenticator,
+  createEntraUserTokenVerifier,
+  createOboCredentialFactory,
+  extractBearerToken,
+  mapOboFailure,
+  resolveEntraOboOptions,
+} from './entra-obo.ts';
+export type {
+  EntraOboOptions,
+  EntraRequestAuthResult,
+  VerifiedEntraUser,
+} from './entra-obo.ts';

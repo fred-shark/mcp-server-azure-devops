@@ -1,26 +1,42 @@
-import { WebApi } from 'azure-devops-node-api';
-import {
-  GitVersionType,
+import type { WebApi } from 'azure-devops-node-api';
+import type {
   GitRefUpdate,
   GitChange,
+} from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import {
+  GitVersionType,
   VersionControlChangeType,
   ItemContentType,
-} from 'azure-devops-node-api/interfaces/GitInterfaces';
-import { applyPatch, parsePatch, createTwoFilesPatch } from 'diff';
-import { AzureDevOpsError } from '../../../shared/errors';
-import { CreateCommitOptions } from '../types';
+} from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import { streamToString } from '../../../shared/utils/stream.ts';
+import type { CreateCommitOptions } from '../types.ts';
+import {
+  applyLiteralSearchReplace,
+  applyStagedChange,
+  finalizeStagedChanges,
+  getRequiredHeadFetch,
+  normalizeGitDiffPath,
+  normalizeRepoPathKey,
+  parseCommitChange,
+  validateAndParseSinglePatch,
+} from './commit-staging.ts';
+import type {
+  HeadFileSnapshot,
+  ParsedSingleFilePatch,
+  StagedFileState,
+} from './commit-staging.ts';
 
-async function streamToString(stream: NodeJS.ReadableStream): Promise<string> {
-  const chunks: Buffer[] = [];
-  return await new Promise<string>((resolve, reject) => {
-    stream.on('data', (c) => chunks.push(Buffer.from(c)));
-    stream.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    stream.on('error', (err) => reject(err));
-  });
-}
+export {
+  applyLiteralSearchReplace,
+  normalizeGitDiffPath,
+  normalizeRepoPathKey,
+  validateAndParseSinglePatch,
+};
+export type { ParsedSingleFilePatch };
 
 /**
- * Create a commit with multiple file changes
+ * Create a commit with multiple file changes.
  */
 export async function createCommit(
   connection: WebApi,
@@ -38,108 +54,14 @@ export async function createCommit(
       throw new AzureDevOpsError(`Branch '${options.branchName}' not found`);
     }
 
-    const changes: GitChange[] = [];
-
-    for (const file of options.changes) {
-      // Handle search/replace format by generating a patch
-      let patchString = file.patch;
-
-      if (
-        !patchString &&
-        file.search !== undefined &&
-        file.replace !== undefined
-      ) {
-        if (!file.path) {
-          throw new AzureDevOpsError(
-            'path is required when using search/replace format',
-          );
-        }
-
-        // Fetch current file content
-        let currentContent = '';
-        try {
-          const stream = await gitApi.getItemContent(
-            options.repositoryId,
-            file.path,
-            options.projectId,
-            undefined,
-            undefined,
-            undefined,
-            undefined,
-            false,
-            { version: options.branchName, versionType: GitVersionType.Branch },
-            true,
-          );
-          currentContent = stream ? await streamToString(stream) : '';
-        } catch {
-          // File might not exist (new file scenario) - treat as empty
-          currentContent = '';
-        }
-
-        // Perform the replacement
-        if (!currentContent.includes(file.search)) {
-          throw new AzureDevOpsError(
-            `Search string not found in ${file.path}. The file may have been modified since you last read it.`,
-          );
-        }
-
-        const newContent = currentContent.replace(file.search, file.replace);
-
-        // Generate proper unified diff
-        patchString = createTwoFilesPatch(
-          file.path,
-          file.path,
-          currentContent,
-          newContent,
-          undefined,
-          undefined,
-        );
-      }
-
-      if (!patchString) {
-        throw new AzureDevOpsError(
-          'Either patch or both search and replace must be provided for each change',
-        );
-      }
-
-      const patches = parsePatch(patchString);
-      if (patches.length !== 1) {
-        throw new AzureDevOpsError(
-          `Expected a single file diff for change but received ${patches.length}`,
-        );
-      }
-
-      const patch = patches[0];
-
-      const normalizePath = (path?: string | null): string | undefined => {
-        if (!path || path === '/dev/null') {
-          return undefined;
-        }
-        return path.replace(/^a\//, '').replace(/^b\//, '');
-      };
-
-      const oldPath = normalizePath(patch.oldFileName);
-      const newPath = normalizePath(patch.newFileName);
-      const targetPath = file.path ?? newPath ?? oldPath;
-
-      if (!targetPath) {
-        throw new AzureDevOpsError(
-          'Unable to determine target path for change',
-        );
-      }
-
-      if (oldPath && newPath && oldPath !== newPath) {
-        throw new AzureDevOpsError(
-          `Renaming files is not supported (attempted ${oldPath} -> ${newPath})`,
-        );
-      }
-
-      let originalContent = '';
-
-      if (oldPath) {
+    const readHeadFile = async (
+      pathToFetch: string,
+      allowMissing: boolean,
+    ): Promise<HeadFileSnapshot> => {
+      try {
         const stream = await gitApi.getItemContent(
           options.repositoryId,
-          oldPath,
+          pathToFetch,
           options.projectId,
           undefined,
           undefined,
@@ -149,38 +71,48 @@ export async function createCommit(
           { version: options.branchName, versionType: GitVersionType.Branch },
           true,
         );
-        originalContent = stream ? await streamToString(stream) : '';
+        return {
+          content: stream ? await streamToString(stream) : '',
+          exists: true,
+        };
+      } catch (err) {
+        if (allowMissing) {
+          return { content: '', exists: false };
+        }
+        throw err;
       }
+    };
 
-      const patchedContent = applyPatch(originalContent, patch);
+    let stagedFiles: ReadonlyMap<string, StagedFileState> = new Map();
 
-      if (patchedContent === false) {
-        throw new AzureDevOpsError(
-          `Failed to apply diff for ${targetPath}. Please ensure the patch is up to date with the branch head.`,
-        );
-      }
-
-      if (!newPath) {
-        changes.push({
-          changeType: VersionControlChangeType.Delete,
-          item: { path: targetPath },
-        });
-        continue;
-      }
-
-      const changeType = oldPath
-        ? VersionControlChangeType.Edit
-        : VersionControlChangeType.Add;
-
-      changes.push({
-        changeType,
-        item: { path: targetPath },
-        newContent: {
-          content: patchedContent,
-          contentType: ItemContentType.RawText,
-        },
-      });
+    for (const file of options.changes) {
+      const parsedChange = parseCommitChange(file);
+      const fetchReq = getRequiredHeadFetch(stagedFiles, parsedChange);
+      const headFile = fetchReq
+        ? await readHeadFile(fetchReq.path, fetchReq.allowMissing)
+        : undefined;
+      stagedFiles = applyStagedChange(stagedFiles, parsedChange, headFile);
     }
+
+    const plannedChanges = finalizeStagedChanges(stagedFiles);
+    const changes: GitChange[] = plannedChanges.map((entry) =>
+      entry.kind === 'delete'
+        ? {
+            changeType: VersionControlChangeType.Delete,
+            item: { path: entry.path },
+          }
+        : {
+            changeType:
+              entry.kind === 'edit'
+                ? VersionControlChangeType.Edit
+                : VersionControlChangeType.Add,
+            item: { path: entry.path },
+            newContent: {
+              content: entry.content,
+              contentType: ItemContentType.RawText,
+            },
+          },
+    );
 
     const commit = {
       comment: options.commitMessage,

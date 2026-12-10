@@ -1,213 +1,228 @@
-// Re-export schemas and types
-export * from './schemas';
-export * from './types';
+export * from './schemas.ts';
+export * from './types.ts';
+export { getRepository } from './get-repository/feature.ts';
+export { getRepositoryDetails } from './get-repository-details/feature.ts';
+export { listRepositories } from './list-repositories/feature.ts';
+export { getFileContent } from './get-file-content/feature.ts';
+export {
+  getAllRepositoriesTree,
+  formatRepositoryTree,
+} from './get-all-repositories-tree/feature.ts';
+export { getRepositoryTree } from './get-repository-tree/feature.ts';
+export { createBranch } from './create-branch/feature.ts';
+export {
+  createCommit,
+  applyLiteralSearchReplace,
+  normalizeGitDiffPath,
+} from './create-commit/feature.ts';
+export { listCommits } from './list-commits/feature.ts';
+export {
+  listBranches,
+  normalizeBranchFilter,
+  isLegacyRefsApiVersion,
+} from './list-branches/feature.ts';
 
-// Re-export features
-export * from './get-repository';
-export * from './get-repository-details';
-export * from './list-repositories';
-export * from './get-file-content';
-export * from './get-all-repositories-tree';
-export * from './get-repository-tree';
-export * from './create-branch';
-export * from './create-commit';
-export * from './list-commits';
-
-// Export tool definitions
-export * from './tool-definitions';
-
-// New exports for request handling
-import { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
-import { WebApi } from 'azure-devops-node-api';
-import { GitVersionType } from 'azure-devops-node-api/interfaces/GitInterfaces';
+import { defineTool } from '../../shared/registry/tool-registry.ts';
+import type { FeatureModule } from '../../shared/registry/tool-registry.ts';
+import { gitVersionTypeMapper } from '../../shared/enums/index.ts';
 import {
-  RequestIdentifier,
-  RequestHandler,
-} from '../../shared/types/request-handler';
-import { defaultProject, defaultOrg } from '../../utils/environment';
-import {
-  GetRepositorySchema,
-  GetRepositoryDetailsSchema,
-  ListRepositoriesSchema,
-  GetFileContentSchema,
-  GetAllRepositoriesTreeSchema,
-  GetRepositoryTreeSchema,
   CreateBranchSchema,
   CreateCommitSchema,
+  GetAllRepositoriesTreeSchema,
+  GetFileContentSchema,
+  GetRepositoryDetailsSchema,
+  GetRepositorySchema,
+  GetRepositoryTreeSchema,
+  ListBranchesSchema,
   ListCommitsSchema,
-  getRepository,
-  getRepositoryDetails,
-  listRepositories,
-  getFileContent,
+  ListRepositoriesSchema,
+} from './schemas.ts';
+import { getRepository } from './get-repository/feature.ts';
+import { getRepositoryDetails } from './get-repository-details/feature.ts';
+import { listRepositories } from './list-repositories/feature.ts';
+import { getFileContent } from './get-file-content/feature.ts';
+import {
   getAllRepositoriesTree,
-  getRepositoryTree,
-  createBranch,
-  createCommit,
-  listCommits,
   formatRepositoryTree,
-} from './';
+} from './get-all-repositories-tree/feature.ts';
+import { getRepositoryTree } from './get-repository-tree/feature.ts';
+import { createBranch } from './create-branch/feature.ts';
+import { createCommit } from './create-commit/feature.ts';
+import { listCommits } from './list-commits/feature.ts';
+import { listBranches } from './list-branches/feature.ts';
 
-/**
- * Checks if the request is for the repositories feature
- */
-export const isRepositoriesRequest: RequestIdentifier = (
-  request: CallToolRequest,
-): boolean => {
-  const toolName = request.params.name;
-  return [
-    'get_repository',
-    'get_repository_details',
-    'list_repositories',
-    'get_file_content',
-    'get_all_repositories_tree',
-    'get_repository_tree',
-    'create_branch',
-    'create_commit',
-    'list_commits',
-  ].includes(toolName);
-};
-
-/**
- * Handles repositories feature requests
- */
-export const handleRepositoriesRequest: RequestHandler = async (
-  connection: WebApi,
-  request: CallToolRequest,
-): Promise<{ content: Array<{ type: string; text: string }> }> => {
-  switch (request.params.name) {
-    case 'get_repository': {
-      const args = GetRepositorySchema.parse(request.params.arguments);
-      const result = await getRepository(
-        connection,
-        args.projectId ?? defaultProject,
-        args.repositoryId,
-      );
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    case 'get_repository_details': {
-      const args = GetRepositoryDetailsSchema.parse(request.params.arguments);
-      const result = await getRepositoryDetails(connection, {
-        projectId: args.projectId ?? defaultProject,
-        repositoryId: args.repositoryId,
-        includeStatistics: args.includeStatistics,
-        includeRefs: args.includeRefs,
-        refFilter: args.refFilter,
-        branchName: args.branchName,
-      });
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    case 'list_repositories': {
-      const args = ListRepositoriesSchema.parse(request.params.arguments);
-      const result = await listRepositories(connection, {
-        ...args,
-        projectId: args.projectId ?? defaultProject,
-      });
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    case 'get_file_content': {
-      const args = GetFileContentSchema.parse(request.params.arguments);
-
-      // Map the string version type to the GitVersionType enum
-      let versionTypeEnum: GitVersionType | undefined;
-      if (args.versionType && args.version) {
-        if (args.versionType === 'branch') {
-          versionTypeEnum = GitVersionType.Branch;
-        } else if (args.versionType === 'commit') {
-          versionTypeEnum = GitVersionType.Commit;
-        } else if (args.versionType === 'tag') {
-          versionTypeEnum = GitVersionType.Tag;
-        }
-      }
-
-      const result = await getFileContent(
-        connection,
-        args.projectId ?? defaultProject,
-        args.repositoryId,
-        args.path,
-        versionTypeEnum !== undefined && args.version
-          ? { versionType: versionTypeEnum, version: args.version }
-          : undefined,
-      );
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    case 'get_all_repositories_tree': {
-      const args = GetAllRepositoriesTreeSchema.parse(request.params.arguments);
-      const result = await getAllRepositoriesTree(connection, {
-        ...args,
-        projectId: args.projectId ?? defaultProject,
-        organizationId: args.organizationId ?? defaultOrg,
-      });
-
-      // Format the output as plain text tree representation
-      let formattedOutput = '';
-      for (const repo of result.repositories) {
-        formattedOutput += formatRepositoryTree(
-          repo.name,
-          repo.tree,
-          repo.stats,
-          repo.error,
+export const repositoriesFeature: FeatureModule = {
+  toolset: 'repositories',
+  tools: [
+    defineTool({
+      name: 'get_repository',
+      description:
+        'Get core metadata for a specific repository (use get_repository_details for branch statistics and refs)',
+      schema: GetRepositorySchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        return await getRepository(
+          connection,
+          ctx.resolveProjectId(args.projectId),
+          args.repositoryId,
         );
-        formattedOutput += '\n'; // Add blank line between repositories
-      }
+      },
+    }),
+    defineTool({
+      name: 'get_repository_details',
+      description:
+        'Get detailed information about a repository including statistics and refs',
+      schema: GetRepositoryDetailsSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        return await getRepositoryDetails(connection, {
+          projectId: ctx.resolveProjectId(args.projectId),
+          repositoryId: args.repositoryId,
+          includeStatistics: args.includeStatistics,
+          includeRefs: args.includeRefs,
+          refFilter: args.refFilter,
+          branchName: args.branchName,
+        });
+      },
+    }),
+    defineTool({
+      name: 'list_repositories',
+      description: 'List repositories in a project',
+      schema: ListRepositoriesSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        return await listRepositories(connection, {
+          ...args,
+          projectId: ctx.resolveProjectId(args.projectId),
+        });
+      },
+    }),
+    defineTool({
+      name: 'get_file_content',
+      description: 'Get content of a file or directory from a repository',
+      schema: GetFileContentSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        const versionTypeEnum =
+          args.versionType && args.version
+            ? gitVersionTypeMapper.toEnum(args.versionType)
+            : undefined;
 
-      return {
-        content: [{ type: 'text', text: formattedOutput }],
-      };
-    }
-    case 'get_repository_tree': {
-      const args = GetRepositoryTreeSchema.parse(request.params.arguments);
-      const result = await getRepositoryTree(connection, {
-        ...args,
-        projectId: args.projectId ?? defaultProject,
-      });
-      return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify(result, null, 2),
-          },
-        ],
-      };
-    }
-    case 'create_branch': {
-      const args = CreateBranchSchema.parse(request.params.arguments);
-      await createBranch(connection, {
-        ...args,
-        projectId: args.projectId ?? defaultProject,
-      });
-      return {
-        content: [{ type: 'text', text: 'Branch created successfully' }],
-      };
-    }
-    case 'create_commit': {
-      const args = CreateCommitSchema.parse(request.params.arguments);
-      await createCommit(connection, {
-        ...args,
-        projectId: args.projectId ?? defaultProject,
-      });
-      return {
-        content: [{ type: 'text', text: 'Commit created successfully' }],
-      };
-    }
-    case 'list_commits': {
-      const args = ListCommitsSchema.parse(request.params.arguments);
-      const result = await listCommits(connection, {
-        ...args,
-        projectId: args.projectId ?? defaultProject,
-      });
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    default:
-      throw new Error(`Unknown repositories tool: ${request.params.name}`);
-  }
+        return await getFileContent(
+          connection,
+          ctx.resolveProjectId(args.projectId),
+          args.repositoryId,
+          args.path,
+          versionTypeEnum !== undefined && args.version
+            ? { versionType: versionTypeEnum, version: args.version }
+            : undefined,
+        );
+      },
+    }),
+    defineTool({
+      name: 'get_all_repositories_tree',
+      description:
+        'Display a hierarchical tree view of files and directories across multiple Azure DevOps repositories within a project, based on their default branches',
+      schema: GetAllRepositoriesTreeSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        const result = await getAllRepositoriesTree(connection, {
+          ...args,
+          projectId: ctx.resolveProjectId(args.projectId),
+          organizationId:
+            args.organizationId ??
+            ctx.baseUrls.organization ??
+            ctx.baseUrls.collection ??
+            '',
+        });
+
+        const sections = result.repositories.map((repo) =>
+          formatRepositoryTree(repo.name, repo.tree, repo.stats, repo.error),
+        );
+        return sections.length > 0 ? `${sections.join('\n')}\n` : '';
+      },
+    }),
+    defineTool({
+      name: 'get_repository_tree',
+      description:
+        'Display a hierarchical tree view of files and directories within a single repository starting from an optional path',
+      schema: GetRepositoryTreeSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        return await getRepositoryTree(connection, {
+          ...args,
+          projectId: ctx.resolveProjectId(args.projectId),
+        });
+      },
+    }),
+    defineTool({
+      name: 'create_branch',
+      description: 'Create a new branch from an existing one',
+      schema: CreateBranchSchema,
+      readOnly: false,
+      destructive: false,
+      idempotent: false,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        await createBranch(connection, {
+          ...args,
+          projectId: ctx.resolveProjectId(args.projectId),
+        });
+        return 'Branch created successfully';
+      },
+    }),
+    defineTool({
+      name: 'create_commit',
+      description: [
+        'Create a commit on an existing branch with one change entry per file path (pass plain branch names without "refs/heads/").',
+        'Prefer search/replace (`path`, `search`, `replace`) for targeted edits. Use unified git `patch` with numbered `@@ -old,len +new,len @@` hunks (and `/dev/null` headers) for file additions, deletions, or multi-hunk diffs.',
+      ].join(' '),
+      schema: CreateCommitSchema,
+      readOnly: false,
+      destructive: true,
+      idempotent: false,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        await createCommit(connection, {
+          ...args,
+          projectId: ctx.resolveProjectId(args.projectId),
+        });
+        return 'Commit created successfully';
+      },
+    }),
+    defineTool({
+      name: 'list_commits',
+      description:
+        'List recent commits on a branch including file-level diff content for each commit',
+      schema: ListCommitsSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        return await listCommits(connection, {
+          ...args,
+          projectId: ctx.resolveProjectId(args.projectId),
+        });
+      },
+    }),
+    defineTool({
+      name: 'list_branches',
+      description:
+        'List branches in a Git repository with optional prefix/substring filters, includeMyBranches, commit statuses, continuation-token pagination, and ahead/behind branch statistics',
+      schema: ListBranchesSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        return await listBranches(connection, {
+          ...args,
+          projectId: ctx.resolveProjectId(args.projectId),
+        });
+      },
+    }),
+  ],
 };

@@ -159,8 +159,15 @@ export function formatAzureDevOpsError(error: unknown): string {
   }
 
   // Handle error-like objects
-  const errorObj = error as Record<string, unknown>;
-  let message = `${errorObj.name || 'Unknown'}: ${errorObj.message || 'Unknown error'}`;
+  const errorName =
+    typeof error === 'object' && 'name' in error && error.name
+      ? String(error.name)
+      : 'Unknown';
+  const errorMessage =
+    typeof error === 'object' && 'message' in error && error.message
+      ? String(error.message)
+      : 'Unknown error';
+  let message = `${errorName}: ${errorMessage}`;
 
   if (error instanceof AzureDevOpsValidationError) {
     if (error.response) {
@@ -169,8 +176,25 @@ export function formatAzureDevOpsError(error: unknown): string {
       message += '\nNo response details available';
     }
   } else if (error instanceof AzureDevOpsRateLimitError) {
-    message += `\nReset at: ${error.resetAt.toISOString()}`;
+    const resetLabel = Number.isFinite(error.resetAt.getTime())
+      ? error.resetAt.toISOString()
+      : 'unknown';
+    message += `\nReset at: ${resetLabel}`;
   }
 
   return message;
+}
+
+/**
+ * Scrub Authorization header values and URL-embedded credentials from any
+ * error message or stack trace before emitting to stderr or MCP tool output.
+ */
+export function redactSecrets(input: string): string {
+  return input
+    .replace(
+      /(authorization["']?\s*[:=]\s*["']?(?:basic|bearer)\s+)[^\s"',;}\])]+/gi,
+      '$1[REDACTED]',
+    )
+    .replace(/\b(Basic|Bearer)\s+[A-Za-z0-9+/=._-]{16,}/gi, '$1 [REDACTED]')
+    .replace(/(https?:\/\/)[^/\s@]+@/gi, '$1[REDACTED]@');
 }

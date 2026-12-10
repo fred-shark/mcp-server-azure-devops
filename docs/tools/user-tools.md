@@ -1,39 +1,50 @@
 # Azure DevOps User Tools
 
-This document describes the user-related tools provided by the Azure DevOps MCP server.
+<!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
 
-## get_me
+The `users` Model Context Protocol (MCP) toolset exposes one read-only tool (`get_me`) to retrieve profile details of the authenticated caller on Azure DevOps Services.
 
-The `get_me` tool retrieves information about the currently authenticated user.
+> **Azure DevOps Services only:** `get_me` calls the Azure DevOps Services profile endpoint (`https://vssps.dev.azure.com/{organization}/_apis/profile/profiles/me?api-version=7.1`). Calling this tool against an on-premises Azure DevOps Server URL returns `AzureDevOpsValidationError`.
 
-### Input
+## Tools
 
-This tool doesn't require any input parameters.
+### `get_me`
 
-```json
-{}
-```
+Get the unique identifier, display name, and email address for the authenticated Azure DevOps Services user.
 
-### Output
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services only (blocked with `AzureDevOpsValidationError` on Azure DevOps Server). Supports `pat`, `azure-identity`, `azure-cli`, and `entra-obo`.
 
-The tool returns the user's profile information including:
-- `id`: The unique identifier for the user
-- `displayName`: The user's display name
-- `email`: The user's email address
+**Parameters**
 
-#### Example Response
+This tool accepts no parameters and uses a strict empty schema (`z.object({}).strict()`) that rejects unexpected keys.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| None | object | No | Empty JSON object (`{}`) with no properties. |
+
+**Response**
+
+Returns a `UserProfile` object containing `id`, `displayName`, and `email`:
 
 ```json
 {
   "id": "01234567-89ab-cdef-0123-456789abcdef",
-  "displayName": "John Doe",
-  "email": "john.doe@example.com"
+  "displayName": "Alex Rivera",
+  "email": "alex.rivera@example.com"
 }
 ```
 
-### Error Handling
+**Error Cases**
 
-The tool may return the following errors:
+- `AzureDevOpsValidationError` (`isError: true` tool result): The configured URL points to an on-premises Azure DevOps Server instance, or organization extraction fails.
+- `ZodError` (`isError: true` tool result): The caller passes unexpected input parameters to `GetMeSchema` (`z.object({}).strict()`).
+- `AzureDevOpsAuthenticationError`: Personal Access Token (PAT) or Microsoft Entra ID token is missing, invalid, or expired (HTTP 203 or 401).
+- `AzureDevOpsPermissionError`: Caller lacks permission to read the profile endpoint (HTTP 403).
+- `AzureDevOpsError`: Unexpected response format or transport error.
 
-- `AzureDevOpsAuthenticationError`: If authentication fails
-- `AzureDevOpsError`: For general errors when retrieving user information 
+**Example**
+
+```json
+{}
+```

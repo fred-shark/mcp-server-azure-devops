@@ -1,29 +1,46 @@
-import { WebApi } from 'azure-devops-node-api';
+import type { WebApi } from 'azure-devops-node-api';
 import {
   AzureDevOpsAuthenticationError,
   AzureDevOpsError,
   AzureDevOpsResourceNotFoundError,
-} from '../../../shared/errors';
-import { defaultProject } from '../../../utils/environment';
-import { GetPipelineLogOptions, PipelineLogContent } from '../types';
-
-const API_VERSION = '7.1';
+} from '../../../shared/errors/index.ts';
+import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
+import {
+  BUILD_AREA,
+  BUILD_LOGS_LOCATION_ID,
+  negotiatePipelineApiVersion,
+} from '../api-version.ts';
+import {
+  resolvePipelineApiVersion,
+  resolvePipelineProjectId,
+} from '../helpers.ts';
+import type { GetPipelineLogOptions, PipelineLogContent } from '../types.ts';
 
 export async function getPipelineLog(
   connection: WebApi,
   options: GetPipelineLogOptions,
+  ctx?: ToolContext,
 ): Promise<PipelineLogContent> {
   try {
     const buildApi = await connection.getBuildApi();
-    const projectId = options.projectId ?? defaultProject;
+    const projectId = ctx
+      ? ctx.resolveProjectId(options.projectId)
+      : resolvePipelineProjectId(options.projectId);
     const { runId, logId, format, startLine, endLine } = options;
 
     if (format === 'json') {
-      const route = `${encodeURIComponent(projectId)}/_apis/build/builds/${runId}/logs/${logId}`;
       const baseUrl = connection.serverUrl.replace(/\/+$/, '');
+      const apiVersion = await negotiatePipelineApiVersion({
+        apiClient: buildApi,
+        baseUrl,
+        area: BUILD_AREA,
+        locationId: BUILD_LOGS_LOCATION_ID,
+        resourceName: 'logs',
+        fallbackApiVersion: resolvePipelineApiVersion(ctx?.config.apiVersion),
+      });
+      const route = `${encodeURIComponent(projectId)}/_apis/build/builds/${runId}/logs/${logId}`;
       const url = new URL(`${route}`, `${baseUrl}/`);
-      url.searchParams.set('api-version', API_VERSION);
-      url.searchParams.set('format', 'json');
+      url.searchParams.set('api-version', apiVersion);
       if (typeof startLine === 'number') {
         url.searchParams.set('startLine', startLine.toString());
       }
@@ -33,7 +50,7 @@ export async function getPipelineLog(
 
       const requestOptions = buildApi.createRequestOptions(
         'application/json',
-        API_VERSION,
+        apiVersion,
       );
 
       const response = await buildApi.rest.get<PipelineLogContent | null>(

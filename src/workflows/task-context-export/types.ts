@@ -1,9 +1,12 @@
-import { WebApi } from 'azure-devops-node-api';
-import { WorkItem } from '../../features/work-items';
-import type { Comment } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces';
+import type { WebApi } from 'azure-devops-node-api';
+import type { WorkItem } from '../../features/work-items/types.ts';
+import type { ToolContext } from '../../shared/session/azure-devops-session.ts';
+import type { Comment } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
 
 export interface TaskContextCollectOptions {
   connection: WebApi;
+  /** Session used for REST calls outside azure-devops-node-api (wiki). */
+  ctx?: ToolContext;
   project: string;
   workItemId: number;
   outputDir: string;

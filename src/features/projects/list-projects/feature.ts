@@ -1,6 +1,6 @@
-import { WebApi } from 'azure-devops-node-api';
-import { AzureDevOpsError } from '../../../shared/errors';
-import { ListProjectsOptions, TeamProject } from '../types';
+import type { WebApi } from 'azure-devops-node-api';
+import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import type { ListProjectsOptions, TeamProject } from '../types.ts';
 
 /**
  * List all projects in the organization
@@ -22,7 +22,7 @@ export async function listProjects(
       options.continuationToken,
     );
 
-    return projects;
+    return projects ?? [];
   } catch (error) {
     if (error instanceof AzureDevOpsError) {
       throw error;

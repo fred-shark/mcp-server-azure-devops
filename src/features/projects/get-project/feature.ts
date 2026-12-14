@@ -1,9 +1,9 @@
-import { WebApi } from 'azure-devops-node-api';
+import type { WebApi } from 'azure-devops-node-api';
 import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsError,
-} from '../../../shared/errors';
-import { TeamProject } from '../types';
+} from '../../../shared/errors/index.ts';
+import type { TeamProject } from '../types.ts';
 
 /**
  * Get a project by ID or name

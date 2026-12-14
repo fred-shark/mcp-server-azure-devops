@@ -1,128 +1,107 @@
+import type { AzureDevOpsError } from './azure-devops-errors.ts';
 import {
-  AzureDevOpsError,
-  AzureDevOpsValidationError,
-  AzureDevOpsResourceNotFoundError,
   AzureDevOpsAuthenticationError,
   AzureDevOpsPermissionError,
-  ApiErrorResponse,
+  AzureDevOpsRateLimitError,
+  AzureDevOpsResourceNotFoundError,
+  AzureDevOpsValidationError,
   isAzureDevOpsError,
-} from './azure-devops-errors';
-import axios, { AxiosError } from 'axios';
+  redactSecrets,
+} from './azure-devops-errors.ts';
+import { mapHttpErrorToAzureDevOpsError } from '../http/http-client.ts';
+import { logError } from '../logging.ts';
 
-// Create a safe console logging function that won't interfere with MCP protocol
-function safeLog(message: string) {
-  process.stderr.write(`${message}\n`);
-}
+export { redactSecrets };
 
 /**
- * Format an Azure DevOps error for display
- *
- * @param error The error to format
- * @returns Formatted error message
+ * Format an Azure DevOps error into a consistent user-facing message.
  */
-function formatAzureDevOpsError(error: AzureDevOpsError): string {
-  let message = `Azure DevOps API Error: ${error.message}`;
+export function formatErrorForMcpResponse(error: AzureDevOpsError): string {
+  const safeMessage = redactSecrets(error.message);
 
   if (error instanceof AzureDevOpsValidationError) {
-    message = `Validation Error: ${error.message}`;
-  } else if (error instanceof AzureDevOpsResourceNotFoundError) {
-    message = `Not Found: ${error.message}`;
-  } else if (error instanceof AzureDevOpsAuthenticationError) {
-    message = `Authentication Failed: ${error.message}`;
-  } else if (error instanceof AzureDevOpsPermissionError) {
-    message = `Permission Denied: ${error.message}`;
+    return `Validation Error: ${safeMessage}`;
+  }
+  if (error instanceof AzureDevOpsResourceNotFoundError) {
+    return `Not Found: ${safeMessage}`;
+  }
+  if (error instanceof AzureDevOpsAuthenticationError) {
+    return `Authentication Failed: ${safeMessage}`;
+  }
+  if (error instanceof AzureDevOpsPermissionError) {
+    return `Permission Denied: ${safeMessage}`;
+  }
+  if (error instanceof AzureDevOpsRateLimitError) {
+    const resetLabel = Number.isFinite(error.resetAt.getTime())
+      ? error.resetAt.toISOString()
+      : 'unknown';
+    return `Rate Limit Exceeded: ${safeMessage} (resets at ${resetLabel})`;
   }
 
-  return message;
+  return `Azure DevOps API Error: ${safeMessage}`;
 }
 
 /**
  * Centralized error handler for Azure DevOps API requests.
- * This function takes an error caught in a try-catch block and converts it
- * into an appropriate AzureDevOpsError subtype with a user-friendly message.
- *
- * @param error - The caught error to handle
- * @param context - Additional context about the operation being performed
- * @returns Never - This function always throws an error
- * @throws {AzureDevOpsError} - Always throws a subclass of AzureDevOpsError
- *
- * @example
- * try {
- *   // Some Azure DevOps API call
- * } catch (error) {
- *   handleRequestError(error, 'getting work item details');
- * }
+ * Converts HttpError and unknown errors into typed AzureDevOpsError subtypes.
  */
 export function handleRequestError(error: unknown, context: string): never {
-  // If it's already an AzureDevOpsError, rethrow it
-  if (error instanceof AzureDevOpsError) {
-    throw error;
-  }
+  throw mapHttpErrorToAzureDevOpsError(error, context);
+}
 
-  // Handle Axios errors
-  if (axios.isAxiosError(error)) {
-    const axiosError = error as AxiosError<ApiErrorResponse>;
-    const status = axiosError.response?.status;
-    const data = axiosError.response?.data;
-    const message = data?.message || axiosError.message;
+const LOCATION_HINT =
+  'Hint: Check AZURE_DEVOPS_ORG_URL shape (e.g. https://dev.azure.com/<org>) and that the organization is reachable.';
 
-    switch (status) {
-      case 400:
-        throw new AzureDevOpsValidationError(
-          `Invalid request while ${context}: ${message}`,
-          data,
-          { cause: error },
-        );
-
-      case 401:
-        throw new AzureDevOpsAuthenticationError(
-          `Authentication failed while ${context}: ${message}`,
-          { cause: error },
-        );
-
-      case 403:
-        throw new AzureDevOpsPermissionError(
-          `Permission denied while ${context}: ${message}`,
-          { cause: error },
-        );
-
-      case 404:
-        throw new AzureDevOpsResourceNotFoundError(
-          `Resource not found while ${context}: ${message}`,
-          { cause: error },
-        );
-
-      default:
-        throw new AzureDevOpsError(`Failed while ${context}: ${message}`, {
-          cause: error,
-        });
-    }
-  }
-
-  // Handle all other errors
-  throw new AzureDevOpsError(
-    `Unexpected error while ${context}: ${error instanceof Error ? error.message : String(error)}`,
-    { cause: error },
+function looksLikeLocationLookupFailure(text: string): boolean {
+  return (
+    text.includes('Failed to find api location') ||
+    text.includes('Failed to resolve Azure DevOps API location')
   );
 }
 
 /**
- * Handles errors from feature request handlers and returns a formatted response
- * instead of throwing an error. This is used in the server's request handlers.
- *
- * @param error The error to handle
- * @returns A formatted error response
+ * Handles errors from feature request handlers and returns a formatted MCP
+ * error response with secret redaction applied to both logs and response text.
  */
 export function handleResponseError(error: unknown): {
-  content: Array<{ type: string; text: string }>;
+  content: Array<{ type: 'text'; text: string }>;
+  isError: true;
 } {
-  safeLog(`Error handling request: ${error}`);
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const safeMessage = redactSecrets(rawMessage);
+  const rawCause =
+    error instanceof Error && 'cause' in error && error.cause !== undefined
+      ? error.cause instanceof Error
+        ? error.cause.message
+        : String(error.cause)
+      : undefined;
+  const safeCause = rawCause ? redactSecrets(rawCause) : undefined;
+  const safeStack =
+    error instanceof Error && error.stack
+      ? redactSecrets(error.stack)
+      : undefined;
 
-  const errorMessage = isAzureDevOpsError(error)
-    ? formatAzureDevOpsError(error)
-    : `Error: ${error instanceof Error ? error.message : String(error)}`;
+  logError(`Error handling request: ${safeMessage}`);
+  if (safeCause) {
+    logError(`Cause: ${safeCause}`);
+  }
+  if (safeStack) {
+    logError(safeStack);
+  }
+
+  let errorMessage = isAzureDevOpsError(error)
+    ? formatErrorForMcpResponse(error)
+    : `Error: ${safeMessage}`;
+
+  if (
+    looksLikeLocationLookupFailure(safeMessage) ||
+    looksLikeLocationLookupFailure(errorMessage)
+  ) {
+    errorMessage = `${errorMessage}\n${LOCATION_HINT}`;
+  }
 
   return {
     content: [{ type: 'text', text: errorMessage }],
+    isError: true,
   };
 }

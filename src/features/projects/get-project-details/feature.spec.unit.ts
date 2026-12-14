@@ -1,55 +1,28 @@
-import { getProjectDetails } from './feature';
+import assert from 'node:assert/strict';
+import { describe, mock, test } from 'node:test';
+import type { Mock } from 'node:test';
+import type { WebApi } from 'azure-devops-node-api';
+import type {
+  TeamProject,
+  WebApiTeam,
+} from 'azure-devops-node-api/interfaces/CoreInterfaces.js';
+import type { WorkItemType } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
+import { getProjectDetails } from './feature.ts';
 import {
   AzureDevOpsError,
   AzureDevOpsResourceNotFoundError,
-} from '../../../shared/errors';
-import {
-  TeamProject,
-  WebApiTeam,
-} from 'azure-devops-node-api/interfaces/CoreInterfaces';
-import { WebApi } from 'azure-devops-node-api';
-import { WorkItemType } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces';
+} from '../../../shared/errors/index.ts';
 
-// Create mock interfaces for the APIs we'll use
-interface MockCoreApi {
-  getProject: jest.Mock<Promise<TeamProject | null>>;
-  getTeams: jest.Mock<Promise<WebApiTeam[]>>;
-}
-
-interface MockWorkItemTrackingApi {
-  getWorkItemTypes: jest.Mock<Promise<WorkItemType[]>>;
-}
-
-interface MockProcessApi {
-  getProcesses: jest.Mock<Promise<any[]>>;
-  getProcessWorkItemTypes: jest.Mock<Promise<any[]>>;
-}
-
-// Create a mock connection that resembles WebApi with minimal implementation
-interface MockConnection {
-  getCoreApi: jest.Mock<Promise<MockCoreApi>>;
-  getWorkItemTrackingApi: jest.Mock<Promise<MockWorkItemTrackingApi>>;
-  getProcessApi: jest.Mock<Promise<MockProcessApi>>;
-  serverUrl?: string;
-  authHandler?: unknown;
-  rest?: unknown;
-  vsoClient?: unknown;
-}
-
-// Sample data for tests
 const mockProject = {
   id: 'project-id',
   name: 'Test Project',
   description: 'A test project',
   url: 'https://dev.azure.com/org/project',
-  state: 1, // wellFormed
+  state: 1,
   revision: 123,
-  visibility: 0, // private
-  lastUpdateTime: new Date(),
+  visibility: 0,
   capabilities: {
-    versioncontrol: {
-      sourceControlType: 'Git',
-    },
+    versioncontrol: { sourceControlType: 'Git' },
     processTemplate: {
       templateName: 'Agile',
       templateTypeId: 'template-guid',
@@ -58,20 +31,8 @@ const mockProject = {
 } as unknown as TeamProject;
 
 const mockTeams: WebApiTeam[] = [
-  {
-    id: 'team-guid-1',
-    name: 'Team 1',
-    description: 'First team',
-    url: 'https://dev.azure.com/org/_apis/projects/project-guid/teams/team-guid-1',
-    identityUrl: 'https://vssps.dev.azure.com/org/_apis/Identities/team-guid-1',
-  } as WebApiTeam,
-  {
-    id: 'team-guid-2',
-    name: 'Team 2',
-    description: 'Second team',
-    url: 'https://dev.azure.com/org/_apis/projects/project-guid/teams/team-guid-2',
-    identityUrl: 'https://vssps.dev.azure.com/org/_apis/Identities/team-guid-2',
-  } as WebApiTeam,
+  { id: 'team-1', name: 'Team 1', description: 'First team' },
+  { id: 'team-2', name: 'Team 2', description: 'Second team' },
 ];
 
 const mockWorkItemTypes: WorkItemType[] = [
@@ -79,400 +40,244 @@ const mockWorkItemTypes: WorkItemType[] = [
     name: 'User Story',
     description: 'Tracks user requirements',
     referenceName: 'Microsoft.VSTS.WorkItemTypes.UserStory',
-    color: 'blue',
-    icon: 'icon-user-story',
-    isDisabled: false,
-  } as WorkItemType,
-  {
-    name: 'Bug',
-    description: 'Tracks defects in the product',
-    referenceName: 'Microsoft.VSTS.WorkItemTypes.Bug',
-    color: 'red',
-    icon: 'icon-bug',
-    isDisabled: false,
-  } as WorkItemType,
-];
-
-const mockProcesses = [
-  {
-    id: 'process-guid',
-    name: 'Agile',
-    description: 'Agile process',
-    isDefault: true,
-    type: 'system',
-  },
-];
-
-const mockProcessWorkItemTypes = [
-  {
-    name: 'User Story',
-    referenceName: 'Microsoft.VSTS.WorkItemTypes.UserStory',
-    description: 'Tracks user requirements',
-    color: 'blue',
-    icon: 'icon-user-story',
-    isDisabled: false,
-    states: [
-      {
-        name: 'New',
-        color: 'blue',
-        stateCategory: 'Proposed',
-      },
-      {
-        name: 'Active',
-        color: 'blue',
-        stateCategory: 'InProgress',
-      },
-      {
-        name: 'Resolved',
-        color: 'blue',
-        stateCategory: 'InProgress',
-      },
-      {
-        name: 'Closed',
-        color: 'blue',
-        stateCategory: 'Completed',
-      },
-    ],
-    fields: [
-      {
-        name: 'Title',
-        referenceName: 'System.Title',
-        type: 'string',
-        required: true,
-      },
-      {
-        name: 'Description',
-        referenceName: 'System.Description',
-        type: 'html',
-      },
-    ],
   },
   {
     name: 'Bug',
+    description: 'Tracks defects',
     referenceName: 'Microsoft.VSTS.WorkItemTypes.Bug',
-    description: 'Tracks defects in the product',
-    color: 'red',
-    icon: 'icon-bug',
-    isDisabled: false,
-    states: [
-      {
-        name: 'New',
-        color: 'red',
-        stateCategory: 'Proposed',
-      },
-      {
-        name: 'Active',
-        color: 'red',
-        stateCategory: 'InProgress',
-      },
-      {
-        name: 'Resolved',
-        color: 'red',
-        stateCategory: 'InProgress',
-      },
-      {
-        name: 'Closed',
-        color: 'red',
-        stateCategory: 'Completed',
-      },
-    ],
-    fields: [
-      {
-        name: 'Title',
-        referenceName: 'System.Title',
-        type: 'string',
-        required: true,
-      },
-      {
-        name: 'Repro Steps',
-        referenceName: 'Microsoft.VSTS.TCM.ReproSteps',
-        type: 'html',
-      },
-    ],
   },
 ];
 
-// Unit tests should only focus on isolated logic
-describe('getProjectDetails unit', () => {
-  test('should throw resource not found error when project is null', async () => {
-    // Arrange
-    const mockCoreApi: MockCoreApi = {
-      getProject: jest.fn().mockResolvedValue(null), // Simulate project not found
-      getTeams: jest.fn().mockResolvedValue([]),
-    };
+type GetWorkItemTypeFieldsFn = (
+  projectId: string,
+  witName: string,
+) => Promise<unknown[]>;
 
-    const mockConnection: MockConnection = {
-      getCoreApi: jest.fn().mockResolvedValue(mockCoreApi),
-      getWorkItemTrackingApi: jest.fn().mockResolvedValue({
-        getWorkItemTypes: jest.fn().mockResolvedValue([]),
-      }),
-      getProcessApi: jest.fn().mockResolvedValue({
-        getProcesses: jest.fn().mockResolvedValue([]),
-        getProcessWorkItemTypes: jest.fn().mockResolvedValue([]),
-      }),
-    };
+function createConnection(overrides?: {
+  project?: TeamProject | null;
+  teams?: WebApiTeam[];
+  workItemTypes?: WorkItemType[];
+  getWorkItemTypeFieldsWithReferences?: Mock<GetWorkItemTypeFieldsFn>;
+}) {
+  const getProject = mock.fn((_projectId: string, _includeCaps?: boolean) =>
+    Promise.resolve(
+      overrides && 'project' in overrides ? overrides.project : mockProject,
+    ),
+  );
+  const getTeams = mock.fn(
+    (
+      _projectId: string,
+      _mine?: boolean,
+      _top?: number,
+      _skip?: number,
+      _expandTeamIdentity?: boolean,
+    ) => Promise.resolve(overrides?.teams ?? []),
+  );
+  const getWorkItemTypes = mock.fn((_projectId: string) =>
+    Promise.resolve(overrides?.workItemTypes ?? mockWorkItemTypes),
+  );
+  const getWorkItemTypeFieldsWithReferences: Mock<GetWorkItemTypeFieldsFn> =
+    overrides?.getWorkItemTypeFieldsWithReferences ??
+    mock.fn<GetWorkItemTypeFieldsFn>(() => Promise.resolve([]));
 
-    // Act & Assert
-    await expect(
-      getProjectDetails(mockConnection as unknown as WebApi, {
-        projectId: 'non-existent-project',
+  const connection = {
+    getCoreApi: mock.fn(() => Promise.resolve({ getProject, getTeams })),
+    getWorkItemTrackingApi: mock.fn(() =>
+      Promise.resolve({
+        getWorkItemTypes,
+        getWorkItemTypeFieldsWithReferences,
       }),
-    ).rejects.toThrow(AzureDevOpsResourceNotFoundError);
+    ),
+  } as unknown as WebApi;
 
-    await expect(
-      getProjectDetails(mockConnection as unknown as WebApi, {
-        projectId: 'non-existent-project',
-      }),
-    ).rejects.toThrow("Project 'non-existent-project' not found");
-  });
+  return {
+    connection,
+    getProject,
+    getTeams,
+    getWorkItemTypes,
+    getWorkItemTypeFieldsWithReferences,
+  };
+}
 
-  test('should return basic project details when no additional options are specified', async () => {
-    // Arrange
-    const mockCoreApi: MockCoreApi = {
-      getProject: jest.fn().mockResolvedValue(mockProject),
-      getTeams: jest.fn().mockResolvedValue([]),
-    };
+void describe('getProjectDetails unit', () => {
+  void test('throws AzureDevOpsResourceNotFoundError when project is null', async () => {
+    const { connection } = createConnection({ project: null });
 
-    const mockConnection: MockConnection = {
-      getCoreApi: jest.fn().mockResolvedValue(mockCoreApi),
-      getWorkItemTrackingApi: jest.fn().mockResolvedValue({
-        getWorkItemTypes: jest.fn().mockResolvedValue([]),
-      }),
-      getProcessApi: jest.fn().mockResolvedValue({
-        getProcesses: jest.fn().mockResolvedValue([]),
-        getProcessWorkItemTypes: jest.fn().mockResolvedValue([]),
-      }),
-    };
-
-    // Act
-    const result = await getProjectDetails(
-      mockConnection as unknown as WebApi,
-      {
-        projectId: 'test-project',
-      },
+    await assert.rejects(
+      () => getProjectDetails(connection, { projectId: 'missing' }),
+      AzureDevOpsResourceNotFoundError,
     );
-
-    // Assert
-    expect(result).toBeDefined();
-    expect(result.id).toBe(mockProject.id);
-    expect(result.name).toBe(mockProject.name);
-    expect(result.description).toBe(mockProject.description);
-    expect(result.url).toBe(mockProject.url);
-    expect(result.state).toBe(mockProject.state);
-    expect(result.revision).toBe(mockProject.revision);
-    expect(result.visibility).toBe(mockProject.visibility);
-    expect(result.lastUpdateTime).toBe(mockProject.lastUpdateTime);
-    expect(result.capabilities).toEqual(mockProject.capabilities);
-
-    // Verify that additional details are not included
-    expect(result.process).toBeUndefined();
-    expect(result.teams).toBeUndefined();
   });
 
-  test('should include teams when includeTeams is true', async () => {
-    // Arrange
-    const mockCoreApi: MockCoreApi = {
-      getProject: jest.fn().mockResolvedValue(mockProject),
-      getTeams: jest.fn().mockResolvedValue(mockTeams),
-    };
+  void test('returns basic project details without fetching teams or work item types by default', async () => {
+    const { connection, getTeams, getWorkItemTypes } = createConnection();
 
-    const mockConnection: MockConnection = {
-      getCoreApi: jest.fn().mockResolvedValue(mockCoreApi),
-      getWorkItemTrackingApi: jest.fn().mockResolvedValue({
-        getWorkItemTypes: jest.fn().mockResolvedValue([]),
-      }),
-      getProcessApi: jest.fn().mockResolvedValue({
-        getProcesses: jest.fn().mockResolvedValue([]),
-        getProcessWorkItemTypes: jest.fn().mockResolvedValue([]),
-      }),
-    };
+    const result = await getProjectDetails(connection, {
+      projectId: 'test-project',
+    });
 
-    // Act
-    const result = await getProjectDetails(
-      mockConnection as unknown as WebApi,
-      {
-        projectId: 'test-project',
-        includeTeams: true,
-      },
+    assert.strictEqual(result.id, 'project-id');
+    assert.strictEqual(result.teams, undefined);
+    assert.strictEqual(result.process, undefined);
+    assert.strictEqual(getTeams.mock.callCount(), 0);
+    assert.strictEqual(getWorkItemTypes.mock.callCount(), 0);
+  });
+
+  void test('fetches project with includeCapabilities=true and passes expandTeamIdentity in the 5th argument slot', async () => {
+    const { connection, getProject, getTeams } = createConnection({
+      teams: mockTeams,
+    });
+
+    const result = await getProjectDetails(connection, {
+      projectId: 'test-project',
+      includeTeams: true,
+      expandTeamIdentity: true,
+    });
+
+    assert.deepStrictEqual(getProject.mock.calls[0]?.arguments, [
+      'test-project',
+      true,
+    ]);
+    assert.strictEqual(getTeams.mock.callCount(), 1);
+    assert.deepStrictEqual(getTeams.mock.calls[0]?.arguments, [
+      'test-project',
+      undefined,
+      undefined,
+      undefined,
+      true,
+    ]);
+    assert.deepStrictEqual(result.teams, mockTeams);
+  });
+
+  void test('fetches type-specific fields from workItemTrackingApi when includeFields is true', async () => {
+    const getWorkItemTypeFieldsWithReferences =
+      mock.fn<GetWorkItemTypeFieldsFn>((_projectId, witName) =>
+        Promise.resolve(
+          witName === 'User Story'
+            ? [
+                {
+                  name: 'Story Points',
+                  referenceName: 'Microsoft.VSTS.Scheduling.StoryPoints',
+                  type: 'Double',
+                  isRequired: false,
+                  isIdentity: false,
+                  isPicklist: false,
+                },
+              ]
+            : [
+                {
+                  name: 'Repro Steps',
+                  referenceName: 'Microsoft.VSTS.TCM.ReproSteps',
+                  type: 'Html',
+                  isRequired: true,
+                },
+              ],
+        ),
+      );
+
+    const { connection } = createConnection({
+      getWorkItemTypeFieldsWithReferences,
+    });
+
+    const result = await getProjectDetails(connection, {
+      projectId: 'test-project',
+      includeProcess: true,
+      includeWorkItemTypes: true,
+      includeFields: true,
+    });
+
+    assert.strictEqual(getWorkItemTypeFieldsWithReferences.mock.callCount(), 2);
+    assert.deepStrictEqual(
+      getWorkItemTypeFieldsWithReferences.mock.calls.map(
+        (call) => call.arguments,
+      ),
+      [
+        ['test-project', 'User Story'],
+        ['test-project', 'Bug'],
+      ],
     );
+    assert.strictEqual(result.process?.name, 'Agile');
 
-    // Assert
-    expect(result).toBeDefined();
-    expect(result.teams).toBeDefined();
-    expect(result.teams?.length).toBe(2);
-    expect(result.teams?.[0].id).toBe(mockTeams[0].id);
-    expect(result.teams?.[0].name).toBe(mockTeams[0].name);
-    expect(result.teams?.[1].id).toBe(mockTeams[1].id);
-    expect(result.teams?.[1].name).toBe(mockTeams[1].name);
+    const storyFields = result.process?.workItemTypes?.[0].fields;
+    assert.ok(storyFields);
+    assert.strictEqual(storyFields.length, 1);
+    assert.partialDeepStrictEqual(storyFields[0], {
+      name: 'Story Points',
+      referenceName: 'Microsoft.VSTS.Scheduling.StoryPoints',
+      type: 'double',
+      required: false,
+    });
+
+    const bugFields = result.process?.workItemTypes?.[1].fields;
+    assert.ok(bugFields);
+    assert.strictEqual(bugFields.length, 1);
+    assert.partialDeepStrictEqual(bugFields[0], {
+      name: 'Repro Steps',
+      referenceName: 'Microsoft.VSTS.TCM.ReproSteps',
+      type: 'html',
+      required: true,
+    });
+
+    assert.deepStrictEqual(
+      result.process?.hierarchyInfo?.requirementBacklog?.workItemTypes,
+      ['User Story', 'Bug'],
+    );
   });
 
-  test('should include process information when includeProcess is true', async () => {
-    // Arrange
-    const mockCoreApi: MockCoreApi = {
-      getProject: jest.fn().mockResolvedValue(mockProject),
-      getTeams: jest.fn().mockResolvedValue([]),
-    };
+  void test('falls back to default Title/Description fields when fetching fields for a type fails', async () => {
+    const stderrSpy = mock.method(process.stderr, 'write', () => true);
+    try {
+      const getWorkItemTypeFieldsWithReferences =
+        mock.fn<GetWorkItemTypeFieldsFn>(() =>
+          Promise.reject(new Error('permission denied')),
+        );
+      const { connection } = createConnection({
+        getWorkItemTypeFieldsWithReferences,
+      });
 
-    const mockWorkItemTrackingApi: MockWorkItemTrackingApi = {
-      getWorkItemTypes: jest.fn().mockResolvedValue([]),
-    };
-
-    const mockConnection: MockConnection = {
-      getCoreApi: jest.fn().mockResolvedValue(mockCoreApi),
-      getWorkItemTrackingApi: jest
-        .fn()
-        .mockResolvedValue(mockWorkItemTrackingApi),
-      getProcessApi: jest.fn(),
-    };
-
-    // Act
-    const result = await getProjectDetails(
-      mockConnection as unknown as WebApi,
-      {
+      const result = await getProjectDetails(connection, {
         projectId: 'test-project',
         includeProcess: true,
-      },
-    );
-
-    // Assert
-    expect(result).toBeDefined();
-    expect(result.process).toBeDefined();
-    expect(result.process?.name).toBe('Agile');
-  });
-
-  test('should include work item types when includeWorkItemTypes is true', async () => {
-    // Arrange
-    const mockCoreApi: MockCoreApi = {
-      getProject: jest.fn().mockResolvedValue(mockProject),
-      getTeams: jest.fn().mockResolvedValue([]),
-    };
-
-    const mockWorkItemTrackingApi: MockWorkItemTrackingApi = {
-      getWorkItemTypes: jest.fn().mockResolvedValue(mockWorkItemTypes),
-    };
-
-    const mockProcessApi: MockProcessApi = {
-      getProcesses: jest.fn().mockResolvedValue(mockProcesses),
-      getProcessWorkItemTypes: jest
-        .fn()
-        .mockResolvedValue(mockProcessWorkItemTypes),
-    };
-
-    const mockConnection: MockConnection = {
-      getCoreApi: jest.fn().mockResolvedValue(mockCoreApi),
-      getWorkItemTrackingApi: jest
-        .fn()
-        .mockResolvedValue(mockWorkItemTrackingApi),
-      getProcessApi: jest.fn().mockResolvedValue(mockProcessApi),
-    };
-
-    // Act
-    const result = await getProjectDetails(
-      mockConnection as unknown as WebApi,
-      {
-        projectId: 'test-project',
-        includeWorkItemTypes: true,
-        includeProcess: true,
-      },
-    );
-
-    // Assert
-    expect(result).toBeDefined();
-    expect(result.process).toBeDefined();
-    expect(result.process?.workItemTypes).toBeDefined();
-    expect(result.process?.workItemTypes?.length).toBe(2);
-    expect(result.process?.workItemTypes?.[0].name).toBe('User Story');
-    expect(result.process?.workItemTypes?.[1].name).toBe('Bug');
-  });
-
-  test('should include fields when includeFields is true', async () => {
-    // Arrange
-    const mockCoreApi: MockCoreApi = {
-      getProject: jest.fn().mockResolvedValue(mockProject),
-      getTeams: jest.fn().mockResolvedValue([]),
-    };
-
-    const mockWorkItemTrackingApi: MockWorkItemTrackingApi = {
-      getWorkItemTypes: jest.fn().mockResolvedValue(mockWorkItemTypes),
-    };
-
-    const mockProcessApi: MockProcessApi = {
-      getProcesses: jest.fn().mockResolvedValue(mockProcesses),
-      getProcessWorkItemTypes: jest
-        .fn()
-        .mockResolvedValue(mockProcessWorkItemTypes),
-    };
-
-    const mockConnection: MockConnection = {
-      getCoreApi: jest.fn().mockResolvedValue(mockCoreApi),
-      getWorkItemTrackingApi: jest
-        .fn()
-        .mockResolvedValue(mockWorkItemTrackingApi),
-      getProcessApi: jest.fn().mockResolvedValue(mockProcessApi),
-    };
-
-    // Act
-    const result = await getProjectDetails(
-      mockConnection as unknown as WebApi,
-      {
-        projectId: 'test-project',
         includeWorkItemTypes: true,
         includeFields: true,
-        includeProcess: true,
+      });
+
+      assert.deepStrictEqual(
+        result.process?.workItemTypes?.[0].fields?.map((f) => f.name),
+        ['Title', 'Description'],
+      );
+      assert.ok(stderrSpy.mock.callCount() >= 1);
+    } finally {
+      stderrSpy.mock.restore();
+    }
+  });
+
+  void test('propagates AzureDevOpsError and wraps unexpected errors', async () => {
+    const adoErrConn = {
+      getCoreApi: mock.fn(() =>
+        Promise.reject(new AzureDevOpsError('Custom error')),
+      ),
+    } as unknown as WebApi;
+
+    await assert.rejects(
+      () => getProjectDetails(adoErrConn, { projectId: 'test-project' }),
+      AzureDevOpsError,
+    );
+
+    const genericConn = {
+      getCoreApi: mock.fn(() => Promise.reject(new Error('Unexpected error'))),
+    } as unknown as WebApi;
+
+    await assert.rejects(
+      () => getProjectDetails(genericConn, { projectId: 'test-project' }),
+      (err: unknown) => {
+        assert.ok(err instanceof Error);
+        assert.strictEqual(
+          err.message,
+          'Failed to get project details: Unexpected error',
+        );
+        return true;
       },
     );
-
-    // Assert
-    expect(result).toBeDefined();
-    expect(result.process).toBeDefined();
-    expect(result.process?.workItemTypes).toBeDefined();
-    expect(result.process?.workItemTypes?.[0].fields).toBeDefined();
-    expect(result.process?.workItemTypes?.[0].fields?.length).toBe(2);
-    expect(result.process?.workItemTypes?.[0].fields?.[0].name).toBe('Title');
-    expect(result.process?.workItemTypes?.[0].fields?.[1].name).toBe(
-      'Description',
-    );
-  });
-
-  test('should propagate custom errors when thrown internally', async () => {
-    // Arrange
-    const mockConnection: MockConnection = {
-      getCoreApi: jest.fn().mockImplementation(() => {
-        throw new AzureDevOpsError('Custom error');
-      }),
-      getWorkItemTrackingApi: jest.fn(),
-      getProcessApi: jest.fn(),
-    };
-
-    // Act & Assert
-    await expect(
-      getProjectDetails(mockConnection as unknown as WebApi, {
-        projectId: 'test-project',
-      }),
-    ).rejects.toThrow(AzureDevOpsError);
-
-    await expect(
-      getProjectDetails(mockConnection as unknown as WebApi, {
-        projectId: 'test-project',
-      }),
-    ).rejects.toThrow('Custom error');
-  });
-
-  test('should wrap unexpected errors in a friendly error message', async () => {
-    // Arrange
-    const mockConnection: MockConnection = {
-      getCoreApi: jest.fn().mockImplementation(() => {
-        throw new Error('Unexpected error');
-      }),
-      getWorkItemTrackingApi: jest.fn(),
-      getProcessApi: jest.fn(),
-    };
-
-    // Act & Assert
-    await expect(
-      getProjectDetails(mockConnection as unknown as WebApi, {
-        projectId: 'test-project',
-      }),
-    ).rejects.toThrow('Failed to get project details: Unexpected error');
   });
 });

@@ -1,12 +1,12 @@
 import { mkdir, rm, writeFile } from 'fs/promises';
 import path from 'path';
-import {
+import type {
   CommitArtifact,
   ExtractedLink,
   Manifest,
   PullRequestArtifact,
   WikiArtifact,
-} from './types';
+} from './types.ts';
 import {
   renderChecksMarkdown,
   renderCommitsMarkdown,
@@ -18,7 +18,7 @@ import {
   renderSummaryPrompt,
   renderWikiIndexMarkdown,
   safeBoundedFileName,
-} from './markdownRenderers';
+} from './markdownRenderers.ts';
 
 export async function resetOutputDirectory(outputDir: string): Promise<void> {
   await mkdir(outputDir, { recursive: true });

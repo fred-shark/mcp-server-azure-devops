@@ -1,134 +1,39 @@
-import axios from 'axios';
-import JSZip from 'jszip';
-import { WebApi } from 'azure-devops-node-api';
+import type { WebApi } from 'azure-devops-node-api';
+import { GetArtifactExpandOptions } from 'azure-devops-node-api/interfaces/PipelinesInterfaces.js';
+import { createHttpClient } from '../../shared/http/http-client.ts';
+import type { HttpClient } from '../../shared/http/http-client.ts';
+import type { ToolContext } from '../../shared/session/azure-devops-session.ts';
+import { mapWithConcurrency } from '../../shared/utils/concurrency.ts';
+import { readZipArchive } from '../../shared/utils/zip-reader.ts';
 import {
-  BuildArtifact,
-  ArtifactResource,
-} from 'azure-devops-node-api/interfaces/BuildInterfaces';
-import {
-  ContainerItemType,
-  FileContainerItem,
-} from 'azure-devops-node-api/interfaces/FileContainerInterfaces';
-import { GetArtifactExpandOptions } from 'azure-devops-node-api/interfaces/PipelinesInterfaces';
-import { PipelineArtifactItem, PipelineRunArtifact } from './types';
+  MAX_ITEMS_PER_ARTIFACT,
+  extractContainerInfo,
+  makeRelativePath,
+  mapBuildArtifact,
+  mapContainerItems,
+  mapZipArtifactEntries,
+  mergeArtifactItemResults,
+} from './artifact-mapping.ts';
+import type {
+  ArtifactContainerInfo,
+  ArtifactItemsBatch,
+} from './artifact-mapping.ts';
+import { isSameOrigin } from './helpers.ts';
+import type { PipelineArtifactItem, PipelineRunArtifact } from './types.ts';
 
-interface ArtifactContainerInfo {
-  containerId?: number;
-  rootPath?: string;
-}
+export {
+  MAX_ITEMS_PER_ARTIFACT,
+  extractContainerInfo,
+  makeRelativePath,
+  mapBuildArtifact,
+  mapContainerItems,
+  mapZipArtifactEntries,
+  mergeArtifactItemResults,
+};
+export type { ArtifactContainerInfo };
 
-const MAX_ITEMS_PER_ARTIFACT = 200;
-
-function extractContainerInfo(
-  resource?: ArtifactResource,
-): ArtifactContainerInfo {
-  const data = resource?.data;
-  if (typeof data !== 'string' || data.length === 0) {
-    return {};
-  }
-
-  const segments = data.split('/').filter((segment) => segment.length > 0);
-  if (segments.length < 2) {
-    return {};
-  }
-
-  const containerId = Number.parseInt(segments[1] ?? '', 10);
-  if (Number.isNaN(containerId)) {
-    return {};
-  }
-
-  const rootPath = segments.slice(2).join('/');
-
-  return {
-    containerId,
-    rootPath: rootPath.length > 0 ? rootPath : undefined,
-  };
-}
-
-function mapBuildArtifact(artifact: BuildArtifact): PipelineRunArtifact {
-  const resource = artifact.resource;
-  const { containerId, rootPath } = extractContainerInfo(resource);
-
-  return {
-    name: artifact.name ?? 'unknown',
-    type: resource?.type,
-    source: artifact.source,
-    downloadUrl: resource?.downloadUrl,
-    resourceUrl: resource?.url,
-    containerId,
-    rootPath,
-  };
-}
-
-function normalizePathSegment(segment: string): string {
-  return segment.replace(/^[\\/]+|[\\/]+$/g, '');
-}
-
-function normalizeFullPath(path: string): string {
-  return path.replace(/\\+/g, '/').replace(/^\/+/, '');
-}
-
-function makeRelativePath(path: string, prefixes: string[]): string {
-  const normalized = normalizeFullPath(path);
-  const filteredPrefixes = prefixes
-    .map((prefix) => normalizePathSegment(prefix))
-    .filter((prefix) => prefix.length > 0)
-    .sort((a, b) => b.length - a.length);
-
-  for (const prefix of filteredPrefixes) {
-    if (normalized === prefix) {
-      return '';
-    }
-    if (normalized.startsWith(`${prefix}/`)) {
-      return normalized.slice(prefix.length + 1);
-    }
-  }
-
-  return normalized;
-}
-
-function mapContainerItems(
-  items: FileContainerItem[],
-  artifact: PipelineRunArtifact,
-): { items: PipelineArtifactItem[]; truncated: boolean } {
-  const basePrefixes = [artifact.rootPath, artifact.name].filter(
-    (value): value is string => typeof value === 'string' && value.length > 0,
-  );
-
-  const uniquePaths = new Set<string>();
-  const mapped: PipelineArtifactItem[] = [];
-  let truncated = false;
-
-  for (const item of items) {
-    const relative = makeRelativePath(item.path, basePrefixes);
-    if (relative.length === 0) {
-      continue;
-    }
-
-    if (uniquePaths.has(relative)) {
-      continue;
-    }
-    uniquePaths.add(relative);
-
-    mapped.push({
-      path: relative,
-      itemType: item.itemType === ContainerItemType.Folder ? 'folder' : 'file',
-      size: item.fileLength,
-    });
-
-    if (mapped.length >= MAX_ITEMS_PER_ARTIFACT) {
-      truncated = true;
-      break;
-    }
-  }
-
-  mapped.sort((a, b) => a.path.localeCompare(b.path));
-
-  return {
-    items: mapped,
-    truncated,
-  };
-}
+export const MAX_ARTIFACT_ZIP_BYTES = 25 * 1024 * 1024; // 25 MiB cap to prevent OOM on large artifacts
+const ARTIFACT_ENRICH_CONCURRENCY = 4;
 
 async function listContainerItems(
   connection: WebApi,
@@ -193,6 +98,9 @@ async function listContainerItems(
 
 async function listPipelineArtifactItems(
   artifact: PipelineRunArtifact,
+  httpClient: HttpClient,
+  serverUrl?: string,
+  ctx?: ToolContext,
 ): Promise<{ items?: PipelineArtifactItem[]; truncated?: boolean }> {
   const downloadUrl =
     artifact.signedContentUrl || artifact.downloadUrl || artifact.resourceUrl;
@@ -202,75 +110,23 @@ async function listPipelineArtifactItems(
   }
 
   try {
-    const response = await axios.get<ArrayBuffer>(downloadUrl, {
+    const headers: Record<string, string> = {};
+    if (
+      ctx &&
+      !artifact.signedContentUrl &&
+      isSameOrigin(downloadUrl, serverUrl)
+    ) {
+      headers.Authorization = await ctx.getAuthHeader();
+    }
+
+    const response = await httpClient.get<ArrayBuffer>(downloadUrl, {
+      headers,
       responseType: 'arraybuffer',
+      maxResponseBytes: MAX_ARTIFACT_ZIP_BYTES,
     });
 
-    const zip = await JSZip.loadAsync(response.data);
-    const basePrefixes = [artifact.name, artifact.rootPath].filter(
-      (value): value is string => typeof value === 'string' && value.length > 0,
-    );
-
-    const items: PipelineArtifactItem[] = [];
-    const directories = new Set<string>();
-
-    let hitLimit = false;
-
-    zip.forEach((entryPath, entry) => {
-      if (hitLimit) {
-        return;
-      }
-
-      const relative = makeRelativePath(entryPath, basePrefixes);
-      if (relative.length === 0) {
-        return;
-      }
-
-      if (entry.dir) {
-        const folderPath = relative.replace(/\/+$/, '');
-        if (folderPath.length > 0) {
-          directories.add(folderPath);
-        }
-        return;
-      }
-
-      // Ensure parent folders are recorded even when the archive omits explicit entries
-      const segments = relative.split('/');
-      if (segments.length > 1) {
-        for (let i = 1; i < segments.length; i += 1) {
-          const folder = segments.slice(0, i).join('/');
-          directories.add(folder);
-        }
-      }
-
-      items.push({
-        path: relative,
-        itemType: 'file',
-      });
-
-      if (items.length >= MAX_ITEMS_PER_ARTIFACT) {
-        hitLimit = true;
-      }
-    });
-
-    const folderItems: PipelineArtifactItem[] = Array.from(directories)
-      .filter((folder) => folder.length > 0)
-      .map((folder) => ({ path: folder, itemType: 'folder' }));
-
-    const combined = [...folderItems, ...items]
-      .filter((entry, index, array) => {
-        const duplicateIndex = array.findIndex(
-          (candidate) => candidate.path === entry.path,
-        );
-        return duplicateIndex === index;
-      })
-      .sort((a, b) => a.path.localeCompare(b.path));
-
-    const truncated = hitLimit || combined.length > MAX_ITEMS_PER_ARTIFACT;
-    return {
-      items: truncated ? combined.slice(0, MAX_ITEMS_PER_ARTIFACT) : combined,
-      truncated,
-    };
+    const zip = readZipArchive(response.data);
+    return mapZipArtifactEntries(zip.entries, artifact);
   } catch {
     return {};
   }
@@ -281,6 +137,7 @@ export async function fetchRunArtifacts(
   projectId: string,
   runId: number,
   pipelineId?: number,
+  ctx?: ToolContext,
 ): Promise<PipelineRunArtifact[]> {
   try {
     const buildApi = await connection.getBuildApi();
@@ -294,11 +151,14 @@ export async function fetchRunArtifacts(
     }
 
     const summaries = artifacts.map(mapBuildArtifact);
+    const httpClient = ctx?.http ?? createHttpClient();
 
     if (typeof pipelineId === 'number') {
       const pipelinesApi = await connection.getPipelinesApi();
-      await Promise.all(
-        summaries.map(async (summary) => {
+      await mapWithConcurrency(
+        summaries,
+        ARTIFACT_ENRICH_CONCURRENCY,
+        async (summary) => {
           try {
             const artifactDetails = await pipelinesApi.getArtifact(
               projectId,
@@ -315,12 +175,14 @@ export async function fetchRunArtifacts(
           } catch {
             // Ignore failures fetching signed content; best-effort enrichment.
           }
-        }),
+        },
       );
     }
 
-    const enriched = await Promise.all(
-      summaries.map(async (artifact) => {
+    const enriched = await mapWithConcurrency(
+      summaries,
+      ARTIFACT_ENRICH_CONCURRENCY,
+      async (artifact) => {
         const collectors: Array<
           Promise<{ items?: PipelineArtifactItem[]; truncated?: boolean }>
         > = [];
@@ -335,71 +197,35 @@ export async function fetchRunArtifacts(
         }
 
         if (artifactType?.includes('pipelineartifact')) {
-          collectors.push(listPipelineArtifactItems(artifact));
+          collectors.push(
+            listPipelineArtifactItems(
+              artifact,
+              httpClient,
+              connection.serverUrl,
+              ctx,
+            ),
+          );
         }
 
         if (collectors.length === 0) {
           return artifact;
         }
 
-        let aggregatedItems: PipelineArtifactItem[] | undefined;
-        let truncated = false;
-
+        const batches: ArtifactItemsBatch[] = [];
         for (const collector of collectors) {
           try {
-            const result = await collector;
-            if (!result.items || result.items.length === 0) {
-              continue;
-            }
-
-            aggregatedItems = aggregatedItems
-              ? [...aggregatedItems, ...result.items]
-              : result.items;
-            truncated = truncated || Boolean(result.truncated);
+            batches.push(await collector);
           } catch {
             // Continue to next collector
           }
         }
 
-        if (!aggregatedItems || aggregatedItems.length === 0) {
-          return artifact;
-        }
-
-        const uniqueItems = Array.from(
-          new Map(aggregatedItems.map((item) => [item.path, item])).values(),
-        ).sort((a, b) => a.path.localeCompare(b.path));
-
-        return {
-          ...artifact,
-          items:
-            uniqueItems.length > MAX_ITEMS_PER_ARTIFACT
-              ? uniqueItems.slice(0, MAX_ITEMS_PER_ARTIFACT)
-              : uniqueItems,
-          itemsTruncated:
-            truncated ||
-            uniqueItems.length > MAX_ITEMS_PER_ARTIFACT ||
-            undefined,
-        };
-      }),
+        return mergeArtifactItemResults(artifact, batches);
+      },
     );
 
     return enriched;
   } catch {
     return [];
   }
-}
-
-export function getArtifactContainerInfo(
-  artifact: PipelineRunArtifact,
-): ArtifactContainerInfo {
-  return {
-    containerId: artifact.containerId,
-    rootPath: artifact.rootPath,
-  };
-}
-
-export function parseArtifactContainer(
-  resource?: ArtifactResource,
-): ArtifactContainerInfo {
-  return extractContainerInfo(resource);
 }

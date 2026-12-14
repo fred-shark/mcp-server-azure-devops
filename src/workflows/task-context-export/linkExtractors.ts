@@ -1,5 +1,5 @@
-import { WorkItem } from '../../features/work-items';
-import { ExtractedLink } from './types';
+import type { WorkItem } from '../../features/work-items/types.ts';
+import type { ExtractedLink } from './types.ts';
 
 const urlPattern = /https?:\/\/[^\s<>"')]+/gi;
 const pullRequestArtifactPattern =
@@ -28,8 +28,6 @@ export function extractLinksFromWorkItem(workItem: WorkItem): ExtractedLink[] {
     const attributesText = JSON.stringify(relation.attributes ?? {});
     links.push(
       classifyUrl(url, `relation:${relationType}`, workItemId, relationType),
-    );
-    links.push(
       ...extractLinksFromText(
         attributesText,
         `relation-attributes:${relationType}`,

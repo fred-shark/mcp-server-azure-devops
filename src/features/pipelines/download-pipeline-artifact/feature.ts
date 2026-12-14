@@ -1,95 +1,37 @@
-import axios from 'axios';
-import JSZip from 'jszip';
-import { WebApi } from 'azure-devops-node-api';
-import { BuildArtifact } from 'azure-devops-node-api/interfaces/BuildInterfaces';
-import { GetArtifactExpandOptions } from 'azure-devops-node-api/interfaces/PipelinesInterfaces';
+import type { WebApi } from 'azure-devops-node-api';
+import type { BuildArtifact } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
+import { GetArtifactExpandOptions } from 'azure-devops-node-api/interfaces/PipelinesInterfaces.js';
 import {
   AzureDevOpsAuthenticationError,
   AzureDevOpsError,
   AzureDevOpsResourceNotFoundError,
-} from '../../../shared/errors';
-import { defaultProject } from '../../../utils/environment';
-import { parseArtifactContainer } from '../artifacts';
-import { resolvePipelineId } from '../helpers';
+} from '../../../shared/errors/index.ts';
 import {
+  createHttpClient,
+  isHttpError,
+  mapHttpErrorToAzureDevOpsError,
+} from '../../../shared/http/http-client.ts';
+import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
+import { streamToBuffer } from '../../../shared/utils/stream.ts';
+import { readZipArchive } from '../../../shared/utils/zip-reader.ts';
+import {
+  buildContainerPathCandidates,
+  extractContainerInfo,
+  normalizeArtifactPath,
+  selectZipEntry,
+} from '../artifact-mapping.ts';
+import { MAX_ARTIFACT_ZIP_BYTES } from '../artifacts.ts';
+import {
+  isSameOrigin,
+  resolvePipelineId,
+  resolvePipelineProjectId,
+} from '../helpers.ts';
+import type {
   DownloadPipelineArtifactOptions,
   PipelineArtifactContent,
-} from '../types';
+} from '../types.ts';
 
-function normalizeArtifactPath(artifactPath: string): {
-  artifactName: string;
-  relativePath: string;
-} {
-  const trimmed = artifactPath.trim();
-  if (trimmed.length === 0) {
-    throw new AzureDevOpsResourceNotFoundError(
-      'Artifact path must include the artifact name and file path.',
-    );
-  }
-
-  const sanitized = trimmed.replace(/^[\\/]+/, '').replace(/[\\/]+$/, '');
-  const segments = sanitized
-    .split(/[\\/]+/)
-    .filter((segment) => segment.length > 0);
-
-  const artifactName = segments.shift();
-  if (!artifactName) {
-    throw new AzureDevOpsResourceNotFoundError(
-      'Artifact path must include the artifact name and file path.',
-    );
-  }
-
-  if (segments.length === 0) {
-    throw new AzureDevOpsResourceNotFoundError(
-      'Please specify a file path inside the artifact (e.g. <artifact>/<path/to/file>).',
-    );
-  }
-
-  return {
-    artifactName,
-    relativePath: segments.join('/'),
-  };
-}
-
-function joinPaths(...parts: Array<string | undefined>): string {
-  return parts
-    .filter(
-      (part): part is string => typeof part === 'string' && part.length > 0,
-    )
-    .map((part) => part.replace(/^[\\/]+|[\\/]+$/g, ''))
-    .filter((part) => part.length > 0)
-    .join('/');
-}
-
-function buildContainerPathCandidates(
-  artifactName: string,
-  rootPath: string | undefined,
-  relativePath: string,
-): string[] {
-  const normalizedRelative = relativePath.replace(/^[\\/]+/, '');
-  const candidates = new Set<string>();
-
-  candidates.add(normalizedRelative);
-  candidates.add(joinPaths(rootPath, normalizedRelative));
-  candidates.add(joinPaths(artifactName, normalizedRelative));
-  candidates.add(joinPaths(rootPath, artifactName, normalizedRelative));
-  candidates.add(joinPaths(artifactName, rootPath, normalizedRelative));
-
-  return Array.from(candidates).filter((candidate) => candidate.length > 0);
-}
-
-function streamToBuffer(stream: NodeJS.ReadableStream): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    stream.on('data', (chunk) => {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    });
-    stream.on('error', reject);
-    stream.on('end', () => {
-      resolve(Buffer.concat(chunks));
-    });
-  });
-}
+export { buildContainerPathCandidates, normalizeArtifactPath, selectZipEntry };
 
 async function getContainerItemStream(
   connection: WebApi,
@@ -142,59 +84,6 @@ async function getContainerItemStream(
   return null;
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function normalizeZipPath(path: string): string {
-  return path.replace(/^[\\/]+|[\\/]+$/g, '').replace(/\\+/g, '/');
-}
-
-function selectZipEntry(
-  zip: JSZip,
-  relativePath: string,
-  artifactName: string,
-  rootPath?: string,
-): JSZip.JSZipObject | null {
-  const normalized = normalizeZipPath(relativePath);
-  const candidates = [normalized];
-
-  if (artifactName) {
-    candidates.push(`${artifactName}/${normalized}`);
-  }
-
-  if (rootPath) {
-    candidates.push(`${rootPath}/${normalized}`);
-    if (artifactName) {
-      candidates.push(`${artifactName}/${rootPath}/${normalized}`);
-    }
-  }
-
-  for (const candidate of candidates) {
-    const match = zip.file(candidate);
-    if (!match) {
-      continue;
-    }
-
-    const files = Array.isArray(match) ? match : [match];
-    const file = files.find((entry) => !entry.dir);
-    if (file) {
-      return file;
-    }
-  }
-
-  const fallbackMatches = zip
-    .file(new RegExp(`${escapeRegExp(normalized)}$`))
-    ?.filter((entry) => !entry.dir);
-
-  if (fallbackMatches && fallbackMatches.length > 0) {
-    fallbackMatches.sort((a, b) => a.name.length - b.name.length);
-    return fallbackMatches[0] ?? null;
-  }
-
-  return null;
-}
-
 async function downloadFromContainer(
   connection: WebApi,
   projectId: string,
@@ -202,7 +91,7 @@ async function downloadFromContainer(
   artifact: BuildArtifact,
   relativePath: string,
 ): Promise<PipelineArtifactContent | null> {
-  const { containerId, rootPath } = parseArtifactContainer(artifact.resource);
+  const { containerId, rootPath } = extractContainerInfo(artifact.resource);
   if (typeof containerId !== 'number') {
     return null;
   }
@@ -225,7 +114,7 @@ async function downloadFromContainer(
     );
   }
 
-  const buffer = await streamToBuffer(resolved.stream);
+  const buffer = await streamToBuffer(resolved.stream, MAX_ARTIFACT_ZIP_BYTES);
   return {
     artifact: artifactName,
     path: resolved.path,
@@ -241,6 +130,7 @@ async function downloadFromPipelineArtifact(
   artifact: BuildArtifact,
   relativePath: string,
   pipelineId?: number,
+  ctx?: ToolContext,
 ): Promise<PipelineArtifactContent> {
   const resolvedPipelineId = await resolvePipelineId(
     connection,
@@ -264,10 +154,9 @@ async function downloadFromPipelineArtifact(
     GetArtifactExpandOptions.SignedContent,
   );
 
+  const signedContentUrl = artifactDetails?.signedContent?.url;
   const downloadUrl =
-    artifactDetails?.signedContent?.url ||
-    artifact.resource?.downloadUrl ||
-    artifactDetails?.url;
+    signedContentUrl || artifact.resource?.downloadUrl || artifactDetails?.url;
 
   if (!downloadUrl) {
     throw new AzureDevOpsResourceNotFoundError(
@@ -275,16 +164,28 @@ async function downloadFromPipelineArtifact(
     );
   }
 
-  const response = await axios.get<ArrayBuffer>(downloadUrl, {
+  const httpClient = ctx?.http ?? createHttpClient();
+  const headers: Record<string, string> = {};
+  if (
+    ctx &&
+    !signedContentUrl &&
+    isSameOrigin(downloadUrl, connection.serverUrl)
+  ) {
+    headers.Authorization = await ctx.getAuthHeader();
+  }
+
+  const response = await httpClient.get<ArrayBuffer>(downloadUrl, {
+    headers,
     responseType: 'arraybuffer',
+    maxResponseBytes: MAX_ARTIFACT_ZIP_BYTES,
   });
 
-  const zip = await JSZip.loadAsync(response.data);
+  const zip = readZipArchive(response.data);
   const file = selectZipEntry(
     zip,
     relativePath,
     artifactName,
-    parseArtifactContainer(artifact.resource).rootPath,
+    extractContainerInfo(artifact.resource).rootPath,
   );
 
   if (!file) {
@@ -293,7 +194,7 @@ async function downloadFromPipelineArtifact(
     );
   }
 
-  const content = await file.async('string');
+  const content = zip.readEntryText(file, MAX_ARTIFACT_ZIP_BYTES);
   return {
     artifact: artifactName,
     path: file.name,
@@ -304,9 +205,12 @@ async function downloadFromPipelineArtifact(
 export async function downloadPipelineArtifact(
   connection: WebApi,
   options: DownloadPipelineArtifactOptions,
+  ctx?: ToolContext,
 ): Promise<PipelineArtifactContent> {
   try {
-    const projectId = options.projectId ?? defaultProject;
+    const projectId = ctx
+      ? ctx.resolveProjectId(options.projectId)
+      : resolvePipelineProjectId(options.projectId);
     const runId = options.runId;
     const { artifactName, relativePath } = normalizeArtifactPath(
       options.artifactPath,
@@ -350,10 +254,18 @@ export async function downloadPipelineArtifact(
       artifact,
       relativePath,
       options.pipelineId,
+      ctx,
     );
   } catch (error) {
     if (error instanceof AzureDevOpsError) {
       throw error;
+    }
+
+    if (isHttpError(error)) {
+      throw mapHttpErrorToAzureDevOpsError(
+        error,
+        'downloading pipeline artifact',
+      );
     }
 
     if (error instanceof Error) {

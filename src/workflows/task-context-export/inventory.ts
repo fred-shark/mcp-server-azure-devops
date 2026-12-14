@@ -1,7 +1,7 @@
 import { access } from 'fs/promises';
 import path from 'path';
-import { Manifest } from './types';
-import { writeJsonFile, writeMarkdownFile } from './fileWriters';
+import type { Manifest } from './types.ts';
+import { writeJsonFile, writeMarkdownFile } from './fileWriters.ts';
 
 interface InventoryWorkItem {
   id?: number;
@@ -173,26 +173,33 @@ export async function buildCompactInventory(
 
 function renderInventoryMarkdown(inventory: CompactInventory): string {
   const lines: string[] = [];
-  lines.push('# Inventory', '');
-  lines.push('## Root work item', '');
-  lines.push(`- ID: ${inventory.root.id ?? ''}`);
-  lines.push(`- Type: ${inventory.root.type}`);
-  lines.push(`- Title: ${inventory.root.title}`);
-  lines.push(`- State: ${inventory.root.state}`);
-  lines.push(`- File: \`${inventory.root.file ?? ''}\``);
-  lines.push(`- Raw file: \`${inventory.root.rawFile ?? ''}\``, '');
   lines.push(
+    '# Inventory',
+    '',
+    '## Root work item',
+    '',
+    `- ID: ${inventory.root.id ?? ''}`,
+    `- Type: ${inventory.root.type}`,
+    `- Title: ${inventory.root.title}`,
+    `- State: ${inventory.root.state}`,
+    `- File: \`${inventory.root.file ?? ''}\``,
+    `- Raw file: \`${inventory.root.rawFile ?? ''}\``,
+    '',
     `- Comments: ${inventory.root.commentCount ?? 0}`,
     `- Comments file: \`${inventory.root.commentsFile ?? ''}\``,
     '',
+    '## Activity groups',
+    '',
   );
-
-  lines.push('## Activity groups', '');
   for (const [activityName, items] of Object.entries(inventory.activities)) {
     const marker =
       activityName === 'Development' ? ' **MAIN BACKEND ACTIVITY**' : '';
-    lines.push(`### ${activityName}${marker}`, '');
-    lines.push(`- Count: ${items.length}`, '');
+    lines.push(
+      `### ${activityName}${marker}`,
+      '',
+      `- Count: ${items.length}`,
+      '',
+    );
     for (const item of items) {
       lines.push(
         `- ${item.id ?? ''} | ${item.type} | ${item.state} | fullCollection=${Boolean(item.fullCollection)} | comments=${item.commentCount ?? 0} | ${item.title} | \`${item.file ?? ''}\` | comments file: \`${item.commentsFile ?? ''}\``,
@@ -211,30 +218,28 @@ function renderInventoryMarkdown(inventory: CompactInventory): string {
       );
     }
   }
-  lines.push('');
-
-  lines.push('## Wiki pages', '');
+  lines.push('', '## Wiki pages', '');
   if (inventory.wikiPages.length === 0) {
     lines.push('Не найдено в evidence pack.');
   } else {
-    lines.push('| Title | Path | Source | Type candidates | File |');
-    lines.push('|---|---|---|---|---|');
+    lines.push(
+      '| Title | Path | Source | Type candidates | File |',
+      '|---|---|---|---|---|',
+    );
     for (const page of inventory.wikiPages) {
       lines.push(
         `| ${page.title} | ${page.path} | ${page.source} | ${page.documentTypeCandidates.join(', ')} | \`${page.file ?? ''}\` |`,
       );
     }
   }
-  lines.push('');
-
-  lines.push('## Pull Requests', '');
+  lines.push('', '## Pull Requests', '');
   if (inventory.pullRequests.length === 0) {
     lines.push('Не найдено в evidence pack.');
   } else {
     lines.push(
       '| PR | Repository | Status | Activities | Work items | Files | Title |',
+      '|---|---|---|---|---|---|---|',
     );
-    lines.push('|---|---|---|---|---|---|---|');
     for (const pullRequest of inventory.pullRequests) {
       const files = [
         pullRequest.hasComments ? 'comments' : '',
@@ -246,19 +251,18 @@ function renderInventoryMarkdown(inventory: CompactInventory): string {
       );
     }
   }
-  lines.push('');
-
-  lines.push('## Commits', '');
-  lines.push(`- Count: ${inventory.commits.count}`);
   lines.push(
+    '',
+    '## Commits',
+    '',
+    `- Count: ${inventory.commits.count}`,
     `- Repositories: ${inventory.commits.repositories.join(', ') || 'Не найдено в evidence pack'}`,
-  );
-  lines.push(
     `- Activities: ${inventory.commits.activities.join(', ') || 'Не найдено в evidence pack'}`,
+    `- File: \`${inventory.commits.file ?? ''}\``,
+    '',
+    '## Warnings / errors',
+    '',
   );
-  lines.push(`- File: \`${inventory.commits.file ?? ''}\``, '');
-
-  lines.push('## Warnings / errors', '');
   if (inventory.warnings.length === 0) {
     lines.push('- Warnings: none');
   } else {
@@ -275,21 +279,27 @@ function renderInventoryMarkdown(inventory: CompactInventory): string {
       lines.push(`- ${error}`);
     }
   }
-  lines.push('');
-
-  lines.push('## Large files', '');
-  lines.push('Do not read these files fully into model context:');
+  lines.push(
+    '',
+    '## Large files',
+    '',
+    'Do not read these files fully into model context:',
+  );
   for (const file of inventory.largeFiles) {
     lines.push(`- \`${file}\``);
   }
-  lines.push('');
-
-  lines.push('## Suggested analysis order', '');
+  lines.push('', '## Suggested analysis order', '');
   inventory.suggestedNextSteps.forEach((step, index) => {
     lines.push(`${index + 1}. ${step}`);
   });
-  lines.push('', '## Sources used', '', '- `manifest.json`');
-  lines.push('- filesystem existence checks for PR sibling files', '');
+  lines.push(
+    '',
+    '## Sources used',
+    '',
+    '- `manifest.json`',
+    '- filesystem existence checks for PR sibling files',
+    '',
+  );
 
   return `${lines.join('\n')}\n`;
 }

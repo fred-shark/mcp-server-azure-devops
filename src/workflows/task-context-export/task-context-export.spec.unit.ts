@@ -1,5 +1,7 @@
-import { WorkItem } from '../../features/work-items';
-import { PullRequestStatus } from 'azure-devops-node-api/interfaces/GitInterfaces';
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, test } from 'node:test';
+import type { WorkItem } from '../../features/work-items/types.ts';
+import { PullRequestStatus } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import os from 'os';
 import path from 'path';
@@ -9,8 +11,8 @@ import {
   detectDocumentType,
   safeReadTextExcerpt,
   summarizeChangedFilesFromDiffOrMarkdown,
-} from './analysisUtils';
-import { writeCompactAnalysisPack } from './compactAnalysis';
+} from './analysisUtils.ts';
+import { writeCompactAnalysisPack } from './compactAnalysis.ts';
 import {
   activityOf,
   classifyWorkItemRelations,
@@ -18,27 +20,23 @@ import {
   collectWikiPages,
   defaultOutputDir,
   isRemovedWorkItem,
+  overrideTaskContextServices,
   shouldCollectPullRequest,
-} from './collectTaskContext';
-import { getWorkItem } from '../../features/work-items/get-work-item/feature';
-import {
-  getPullRequest,
-  getPullRequestChanges,
-  getPullRequestChecks,
-  getPullRequestComments,
-} from '../../features/pull-requests';
-import { getWikiPage, listWikiPages } from '../../features/wikis';
-import { resetOutputDirectory, writeCommits } from './fileWriters';
-import { buildCompactInventory, writeCompactInventory } from './inventory';
-import { extractLinksFromText } from './linkExtractors';
-import { buildManifest, createWorkItemSummary } from './manifest';
+} from './collectTaskContext.ts';
+import type { TaskContextServices } from './collectTaskContext.ts';
+import { clearAllMocks, expect, fn } from '../../shared/test/jest-compat.ts';
+import type { Mock } from '../../shared/test/jest-compat.ts';
+import { resetOutputDirectory, writeCommits } from './fileWriters.ts';
+import { buildCompactInventory, writeCompactInventory } from './inventory.ts';
+import { extractLinksFromText } from './linkExtractors.ts';
+import { buildManifest, createWorkItemSummary } from './manifest.ts';
 import {
   renderWorkItemCommentsMarkdown,
   renderWorkItemMarkdown,
   safeBoundedFileName,
   safeFileName,
-} from './markdownRenderers';
-import {
+} from './markdownRenderers.ts';
+import type {
   CollectionIssue,
   CommitArtifact,
   ExtractedLink,
@@ -46,39 +44,50 @@ import {
   TaskContextCollectOptions,
   WikiArtifact,
   WorkItemWithActivity,
-} from './types';
+} from './types.ts';
 
-jest.mock('../../features/wikis');
-jest.mock('../../features/work-items/get-work-item/feature');
-jest.mock('../../features/pull-requests');
-
-describe('task context export workflow units', () => {
-  const mockedGetWorkItem = getWorkItem as jest.MockedFunction<
-    typeof getWorkItem
-  >;
-  const mockedGetPullRequest = getPullRequest as jest.MockedFunction<
-    typeof getPullRequest
-  >;
+void describe('task context export workflow units', () => {
+  const mockedGetWorkItem = fn<TaskContextServices['getWorkItem']>();
+  const mockedGetPullRequest = fn<TaskContextServices['getPullRequest']>();
   const mockedGetPullRequestChanges =
-    getPullRequestChanges as jest.MockedFunction<typeof getPullRequestChanges>;
+    fn<TaskContextServices['getPullRequestChanges']>();
   const mockedGetPullRequestChecks =
-    getPullRequestChecks as jest.MockedFunction<typeof getPullRequestChecks>;
+    fn<TaskContextServices['getPullRequestChecks']>();
   const mockedGetPullRequestComments =
-    getPullRequestComments as jest.MockedFunction<
-      typeof getPullRequestComments
-    >;
-  const mockedGetWikiPage = getWikiPage as jest.MockedFunction<
-    typeof getWikiPage
-  >;
-  const mockedListWikiPages = listWikiPages as jest.MockedFunction<
-    typeof listWikiPages
-  >;
+    fn<TaskContextServices['getPullRequestComments']>();
+  const mockedGetWikiPage = fn<TaskContextServices['getWikiPage']>();
+  const mockedListWikiPages = fn<TaskContextServices['listWikiPages']>();
+  let restoreServices: () => void = () => undefined;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    clearAllMocks();
+    for (const mockFn of [
+      mockedGetWorkItem,
+      mockedGetPullRequest,
+      mockedGetPullRequestChanges,
+      mockedGetPullRequestChecks,
+      mockedGetPullRequestComments,
+      mockedGetWikiPage,
+      mockedListWikiPages,
+    ]) {
+      (mockFn as unknown as Mock).mockImplementation(() => undefined);
+    }
+    restoreServices = overrideTaskContextServices({
+      getWorkItem: mockedGetWorkItem,
+      getPullRequest: mockedGetPullRequest,
+      getPullRequestChanges: mockedGetPullRequestChanges,
+      getPullRequestChecks: mockedGetPullRequestChecks,
+      getPullRequestComments: mockedGetPullRequestComments,
+      getWikiPage: mockedGetWikiPage,
+      listWikiPages: mockedListWikiPages,
+    });
   });
 
-  test('extracts Azure DevOps pull request, commit, wiki, and external links', () => {
+  afterEach(() => {
+    restoreServices();
+  });
+
+  void test('extracts Azure DevOps pull request, commit, wiki, and external links', () => {
     const links = extractLinksFromText(
       [
         'https://dev.azure.com/org/project/_git/Service.Api/pullrequest/456',
@@ -101,7 +110,7 @@ describe('task context export workflow units', () => {
     expect(links[2].wikiId).toBe('MyWiki');
   });
 
-  test('extracts TFS wiki UI links with page id and project context', () => {
+  void test('extracts TFS wiki UI links with page id and project context', () => {
     const [link] = extractLinksFromText(
       'https://tfs.rts-tender.ru/tfs/defaultcollection/RTS.Market/_wiki/wikis/RTS.MarketZmo.wiki/18550/Разработка.-Регламенты-и-правила-работы',
       'test',
@@ -116,7 +125,7 @@ describe('task context export workflow units', () => {
     expect(link.wikiPath).toBeUndefined();
   });
 
-  test('extracts artifact links from work item relations and classifies scope', () => {
+  void test('extracts artifact links from work item relations and classifies scope', () => {
     const workItem = createWorkItem(100, {
       relations: [
         relation('System.LinkTypes.Hierarchy-Forward', 101),
@@ -144,7 +153,7 @@ describe('task context export workflow units', () => {
     );
   });
 
-  test('uses dynamic Activity with Unknown fallback', () => {
+  void test('uses dynamic Activity with Unknown fallback', () => {
     expect(
       activityOf(
         createWorkItem(101, {
@@ -155,7 +164,7 @@ describe('task context export workflow units', () => {
     expect(activityOf(createWorkItem(102))).toBe('Unknown');
   });
 
-  test('detects removed work items case-insensitively', () => {
+  void test('detects removed work items case-insensitively', () => {
     expect(
       isRemovedWorkItem(
         createWorkItem(101, {
@@ -166,7 +175,7 @@ describe('task context export workflow units', () => {
     expect(isRemovedWorkItem(createWorkItem(102))).toBe(false);
   });
 
-  test('collects only completed non-draft pull requests', () => {
+  void test('collects only completed non-draft pull requests', () => {
     expect(
       shouldCollectPullRequest({ status: 'completed', isDraft: false }),
     ).toBe(true);
@@ -184,7 +193,7 @@ describe('task context export workflow units', () => {
     ).toBe(false);
   });
 
-  test('fails removed root work item before cleaning existing output', async () => {
+  void test('fails removed root work item before cleaning existing output', async () => {
     const outputDir = await mkdtemp(path.join(os.tmpdir(), 'task-context-'));
     try {
       await writeFile(path.join(outputDir, 'manifest.json'), 'existing');
@@ -208,7 +217,7 @@ describe('task context export workflow units', () => {
     }
   });
 
-  test('skips removed child work items and context references', async () => {
+  void test('skips removed child work items and context references', async () => {
     const outputDir = await mkdtemp(path.join(os.tmpdir(), 'task-context-'));
     try {
       const root = createWorkItem(123, {
@@ -260,7 +269,7 @@ describe('task context export workflow units', () => {
     }
   });
 
-  test('skips active abandoned and draft pull requests before details collection', async () => {
+  void test('skips active abandoned and draft pull requests before details collection', async () => {
     const outputDir = await mkdtemp(path.join(os.tmpdir(), 'task-context-'));
     try {
       const root = createWorkItem(123, {
@@ -290,15 +299,19 @@ describe('task context export workflow units', () => {
           isDraft: options.pullRequestId === 13,
         };
         return pullRequest as unknown as Awaited<
-          ReturnType<typeof getPullRequest>
+          ReturnType<TaskContextServices['getPullRequest']>
         >;
       });
       mockedGetPullRequestChanges.mockResolvedValue({
         files: [],
-      } as unknown as Awaited<ReturnType<typeof getPullRequestChanges>>);
+      } as unknown as Awaited<
+        ReturnType<TaskContextServices['getPullRequestChanges']>
+      >);
       mockedGetPullRequestComments.mockResolvedValue([]);
       mockedGetPullRequestChecks.mockResolvedValue(
-        {} as unknown as Awaited<ReturnType<typeof getPullRequestChecks>>,
+        {} as unknown as Awaited<
+          ReturnType<TaskContextServices['getPullRequestChecks']>
+        >,
       );
 
       const manifest = await collectTaskContext({
@@ -326,12 +339,12 @@ describe('task context export workflow units', () => {
     }
   });
 
-  test('creates safe file names and default output directory', () => {
+  void test('creates safe file names and default output directory', () => {
     expect(safeFileName('UI Development / ТЗ')).toBe('UI-Development-ТЗ');
     expect(defaultOutputDir(12345)).toBe('.ai-context/tasks/12345');
   });
 
-  test('bounds long wiki file names with a stable hash suffix', () => {
+  void test('bounds long wiki file names with a stable hash suffix', () => {
     const longName =
       'RTS.MarketZmo.wiki/' +
       'Описание продукта/Маркет/Технические задания/Витрина поставщиков/Новый ЛК Маркета/ЛК Маркет. Заявки на добавление или изменение информации пользователей';
@@ -342,7 +355,7 @@ describe('task context export workflow units', () => {
     expect(fileName).toMatch(/[a-f0-9]{10}$/);
   });
 
-  test('caches wiki page lists while resolving multiple wiki page-id links', async () => {
+  void test('caches wiki page lists while resolving multiple wiki page-id links', async () => {
     mockedListWikiPages.mockResolvedValue([
       { id: 11, path: '/Docs/One' },
       { id: 22, path: '/Docs/Two' },
@@ -363,11 +376,14 @@ describe('task context export workflow units', () => {
     );
 
     expect(mockedListWikiPages).toHaveBeenCalledTimes(1);
-    expect(mockedListWikiPages).toHaveBeenCalledWith({
-      organizationId: undefined,
-      projectId: 'Project',
-      wikiId: 'wiki',
-    });
+    expect(mockedListWikiPages).toHaveBeenCalledWith(
+      {
+        organizationId: undefined,
+        projectId: 'Project',
+        wikiId: 'wiki',
+      },
+      undefined,
+    );
     expect(artifacts.map((artifact) => artifact.path)).toEqual([
       '/Docs/One',
       '/Docs/Two',
@@ -376,7 +392,7 @@ describe('task context export workflow units', () => {
     expect(warnings).toEqual([]);
   });
 
-  test('does not share wiki page list cache between collections', async () => {
+  void test('does not share wiki page list cache between collections', async () => {
     mockedListWikiPages.mockResolvedValue([{ id: 11, path: '/Docs/One' }]);
     mockedGetWikiPage.mockResolvedValue('content');
 
@@ -392,7 +408,7 @@ describe('task context export workflow units', () => {
     expect(mockedListWikiPages).toHaveBeenCalledTimes(2);
   });
 
-  test('renders work item markdown with core fields', () => {
+  void test('renders work item markdown with core fields', () => {
     const markdown = renderWorkItemMarkdown(
       createWorkItem(123, {
         fields: {
@@ -409,7 +425,7 @@ describe('task context export workflow units', () => {
     expect(markdown).toContain('Done');
   });
 
-  test('renders normalized work item comments markdown', () => {
+  void test('renders normalized work item comments markdown', () => {
     const markdown = renderWorkItemCommentsMarkdown({
       workItemId: 123,
       count: 1,
@@ -431,7 +447,7 @@ describe('task context export workflow units', () => {
     expect(markdown).toContain('Use the new contract & keep compatibility.');
   });
 
-  test('collects paginated comments only for full-collection work items', async () => {
+  void test('collects paginated comments only for full-collection work items', async () => {
     const outputDir = await mkdtemp(path.join(os.tmpdir(), 'task-context-'));
     try {
       const root = createWorkItem(123, {
@@ -459,11 +475,13 @@ describe('task context export workflow units', () => {
       ]);
       mockedGetWorkItem.mockImplementation(async (_connection, id) => {
         const item = items.get(id);
-        if (!item) throw new Error(`Unexpected work item ${id}`);
+        if (!item) {
+          throw new Error(`Unexpected work item ${id}`);
+        }
         return item;
       });
 
-      const getComments = jest.fn(
+      const getComments = fn(
         async (
           _project: string,
           workItemId: number,
@@ -508,8 +526,8 @@ describe('task context export workflow units', () => {
       );
       const connection = {
         serverUrl: 'https://dev.azure.com/org',
-        getGitApi: jest.fn().mockResolvedValue({}),
-        getWorkItemTrackingApi: jest.fn().mockResolvedValue({ getComments }),
+        getGitApi: fn().mockResolvedValue({}),
+        getWorkItemTrackingApi: fn().mockResolvedValue({ getComments }),
       } as unknown as TaskContextCollectOptions['connection'];
 
       const manifest = await collectTaskContext({
@@ -567,15 +585,15 @@ describe('task context export workflow units', () => {
     }
   });
 
-  test('records a warning when work item comments are unavailable', async () => {
+  void test('records a warning when work item comments are unavailable', async () => {
     const outputDir = await mkdtemp(path.join(os.tmpdir(), 'task-context-'));
     try {
       mockedGetWorkItem.mockResolvedValue(createWorkItem(123));
       const connection = {
         serverUrl: 'https://server/tfs/collection',
-        getGitApi: jest.fn().mockResolvedValue({}),
-        getWorkItemTrackingApi: jest.fn().mockResolvedValue({
-          getComments: jest.fn().mockRejectedValue(new Error('Unsupported')),
+        getGitApi: fn().mockResolvedValue({}),
+        getWorkItemTrackingApi: fn().mockResolvedValue({
+          getComments: fn().mockRejectedValue(new Error('Unsupported')),
         }),
       } as unknown as TaskContextCollectOptions['connection'];
 
@@ -600,7 +618,7 @@ describe('task context export workflow units', () => {
     }
   });
 
-  test('builds manifest with deduplicated artifact source ids', () => {
+  void test('builds manifest with deduplicated artifact source ids', () => {
     const root = createWorkItem(123, {
       fields: { 'System.Title': 'Root title', 'System.WorkItemType': 'Bug' },
     });
@@ -669,7 +687,7 @@ describe('task context export workflow units', () => {
     expect(manifest.wikiPages[0].file).toBe('wiki/pages/wiki-page.md');
   });
 
-  test('writes commit artifacts instead of null raw placeholders', async () => {
+  void test('writes commit artifacts instead of null raw placeholders', async () => {
     const outputDir = await mkdtemp(path.join(os.tmpdir(), 'task-context-'));
     try {
       const commits: CommitArtifact[] = [
@@ -704,7 +722,7 @@ describe('task context export workflow units', () => {
     }
   });
 
-  test('writes compact inventory without embedding large artifact content', async () => {
+  void test('writes compact inventory without embedding large artifact content', async () => {
     const outputDir = await mkdtemp(path.join(os.tmpdir(), 'task-context-'));
     try {
       const root = createWorkItem(123, {
@@ -796,7 +814,7 @@ describe('task context export workflow units', () => {
     }
   });
 
-  test('output cleanup preserves user output files and removes generated analysis only', async () => {
+  void test('output cleanup preserves user output files and removes generated analysis only', async () => {
     const outputDir = await mkdtemp(path.join(os.tmpdir(), 'task-context-'));
     try {
       await mkdir(path.join(outputDir, 'output/analysis'), { recursive: true });
@@ -822,18 +840,19 @@ describe('task context export workflow units', () => {
       await expect(
         readFile(path.join(outputDir, 'output/notes.md'), 'utf8'),
       ).resolves.toBe('notes');
-      await expect(
+      await assert.rejects(
         readFile(
           path.join(outputDir, 'output/analysis/01-work-items-compact.md'),
           'utf8',
         ),
-      ).rejects.toThrow();
+        { code: 'ENOENT' },
+      );
     } finally {
       await rm(outputDir, { recursive: true, force: true });
     }
   });
 
-  test('generates compact analysis pack files', async () => {
+  void test('generates compact analysis pack files', async () => {
     const outputDir = await mkdtemp(path.join(os.tmpdir(), 'task-context-'));
     try {
       const manifest = buildSampleManifest(outputDir);
@@ -936,7 +955,7 @@ describe('task context export workflow units', () => {
     }
   });
 
-  test('classifies compact analysis helpers', async () => {
+  void test('classifies compact analysis helpers', async () => {
     const outputDir = await mkdtemp(path.join(os.tmpdir(), 'task-context-'));
     try {
       const filePath = path.join(outputDir, 'changes.md');
@@ -1090,9 +1109,9 @@ function taskContextOptions(): TaskContextCollectOptions {
 function taskContextConnection(): TaskContextCollectOptions['connection'] {
   return {
     serverUrl: 'https://dev.azure.com/org',
-    getGitApi: jest.fn().mockResolvedValue({}),
-    getWorkItemTrackingApi: jest.fn().mockResolvedValue({
-      getComments: jest.fn().mockResolvedValue([]),
+    getGitApi: fn().mockResolvedValue({}),
+    getWorkItemTrackingApi: fn().mockResolvedValue({
+      getComments: fn().mockResolvedValue([]),
     }),
   } as unknown as TaskContextCollectOptions['connection'];
 }
@@ -1137,7 +1156,7 @@ function createWorkItem(
     },
     relations: options.relations,
     url: `https://dev.azure.com/org/project/_apis/wit/workItems/${id}`,
-  } as WorkItem;
+  };
 }
 
 function relation(

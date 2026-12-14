@@ -1,39 +1,57 @@
-import { WebApi } from 'azure-devops-node-api';
+import type { WebApi } from 'azure-devops-node-api';
+import type { TimelineRecord } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
 import {
-  TimelineRecord,
   TimelineRecordState,
   TaskResult,
-} from 'azure-devops-node-api/interfaces/BuildInterfaces';
+} from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
 import {
   AzureDevOpsAuthenticationError,
   AzureDevOpsError,
   AzureDevOpsResourceNotFoundError,
-} from '../../../shared/errors';
-import { defaultProject } from '../../../utils/environment';
-import { GetPipelineTimelineOptions, PipelineTimeline } from '../types';
-
-const API_VERSION = '7.1';
+} from '../../../shared/errors/index.ts';
+import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
+import {
+  BUILD_AREA,
+  BUILD_TIMELINE_LOCATION_ID,
+  negotiatePipelineApiVersion,
+} from '../api-version.ts';
+import {
+  resolvePipelineApiVersion,
+  resolvePipelineProjectId,
+} from '../helpers.ts';
+import type { GetPipelineTimelineOptions, PipelineTimeline } from '../types.ts';
 
 export async function getPipelineTimeline(
   connection: WebApi,
   options: GetPipelineTimelineOptions,
+  ctx?: ToolContext,
 ): Promise<PipelineTimeline> {
   try {
     const buildApi = await connection.getBuildApi();
-    const projectId = options.projectId ?? defaultProject;
+    const projectId = ctx
+      ? ctx.resolveProjectId(options.projectId)
+      : resolvePipelineProjectId(options.projectId);
+    const baseUrl = connection.serverUrl.replace(/\/+$/, '');
+    const apiVersion = await negotiatePipelineApiVersion({
+      apiClient: buildApi,
+      baseUrl,
+      area: BUILD_AREA,
+      locationId: BUILD_TIMELINE_LOCATION_ID,
+      resourceName: 'timeline',
+      fallbackApiVersion: resolvePipelineApiVersion(ctx?.config.apiVersion),
+    });
     const { runId, timelineId, state, result } = options;
 
-    const route = `${encodeURIComponent(projectId)}/_apis/build/builds/${runId}/timeline`;
-    const baseUrl = connection.serverUrl.replace(/\/+$/, '');
+    const encodedProject = encodeURIComponent(projectId);
+    const route = timelineId
+      ? `${encodedProject}/_apis/build/builds/${runId}/timeline/${encodeURIComponent(timelineId)}`
+      : `${encodedProject}/_apis/build/builds/${runId}/timeline`;
     const url = new URL(`${route}`, `${baseUrl}/`);
-    url.searchParams.set('api-version', API_VERSION);
-    if (timelineId) {
-      url.searchParams.set('timelineId', timelineId);
-    }
+    url.searchParams.set('api-version', apiVersion);
 
     const requestOptions = buildApi.createRequestOptions(
       'application/json',
-      API_VERSION,
+      apiVersion,
     );
 
     const response = await buildApi.rest.get<PipelineTimeline | null>(
@@ -69,7 +87,7 @@ export async function getPipelineTimeline(
       return {
         ...timeline,
         records: filteredRecords,
-      } as PipelineTimeline;
+      };
     }
 
     return timeline;

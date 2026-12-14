@@ -1,0 +1,177 @@
+import type { WebApi } from 'azure-devops-node-api';
+import {
+  AzureDevOpsAuthenticationError,
+  AzureDevOpsError,
+  AzureDevOpsPermissionError,
+  AzureDevOpsResourceNotFoundError,
+  AzureDevOpsValidationError,
+} from '../../../shared/errors/index.ts';
+import { mapWithConcurrency } from '../../../shared/utils/concurrency.ts';
+import { resolvePipelineProjectId } from '../helpers.ts';
+import type {
+  BuildTestResultsResponse,
+  GetBuildTestResultsOptions,
+} from '../types.ts';
+import {
+  DEFAULT_FAILURE_OUTCOMES,
+  DEFAULT_MAX_RESULTS,
+  DEFAULT_TOP_RUNS,
+  MAX_TOP_RUNS,
+  MAX_TOP_WITHOUT_DETAILS,
+  MAX_TOP_WITH_DETAILS,
+  MAX_TOTAL_RESULTS,
+  aggregateBuildTestResults,
+  computePerRunTopLimit,
+  resolveResultDetails,
+  resolveTestOutcomes,
+  resolveTestResultsQueryOptions,
+  summarizeTestRuns,
+} from './test-results-aggregator.ts';
+
+export {
+  DEFAULT_FAILURE_OUTCOMES,
+  DEFAULT_MAX_RESULTS,
+  DEFAULT_TOP_RUNS,
+  MAX_TOP_RUNS,
+  MAX_TOP_WITHOUT_DETAILS,
+  MAX_TOP_WITH_DETAILS,
+  MAX_TOTAL_RESULTS,
+  computePerRunTopLimit,
+  resolveResultDetails,
+  resolveTestOutcomes,
+};
+
+const TEST_RESULTS_CONCURRENCY = 5;
+
+function getErrorStatusCode(error: unknown): number | undefined {
+  if (typeof error === 'object' && error !== null && 'statusCode' in error) {
+    const code = (error as { statusCode?: unknown }).statusCode;
+    if (typeof code === 'number') {
+      return code;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Retrieve test run summaries and filtered test results for a build/pipeline run
+ * using the cross-platform Azure DevOps Test API (compatible with Server 2019 5.0+ and Services).
+ */
+export async function getBuildTestResults(
+  connection: WebApi,
+  options: GetBuildTestResultsOptions,
+): Promise<BuildTestResultsResponse> {
+  const projectId = resolvePipelineProjectId(options.projectId);
+  const buildId = options.runId;
+  const query = resolveTestResultsQueryOptions(options);
+
+  try {
+    const testApi = await connection.getTestApi();
+    const buildUri = `vstfs:///Build/Build/${buildId}`;
+
+    const runs = await testApi.getTestRuns(
+      projectId,
+      buildUri,
+      undefined,
+      undefined,
+      undefined,
+      true,
+      undefined,
+      0,
+      query.topRuns,
+    );
+
+    // typed-rest-client resolves HTTP 404 Not Found to null instead of rejecting
+    if (runs === null || runs === undefined) {
+      throw new AzureDevOpsResourceNotFoundError(
+        `Build ${buildId} not found in project '${projectId}'.`,
+      );
+    }
+
+    const { validRuns, runSummaries, summary } = summarizeTestRuns(runs);
+
+    if (validRuns.length === 0) {
+      return {
+        buildId,
+        projectId,
+        summary,
+        runs: [],
+        results: [],
+        truncated: false,
+      };
+    }
+
+    const perRunResults = await mapWithConcurrency(
+      validRuns,
+      TEST_RESULTS_CONCURRENCY,
+      async (run) => {
+        const fetched = await testApi.getTestResults(
+          projectId,
+          run.id,
+          query.detailsArg,
+          query.skipArg,
+          query.effectivePerRunTop,
+          query.outcomeEnums,
+        );
+        const list = Array.isArray(fetched) ? fetched : [];
+        return {
+          run,
+          results: list,
+          hitPerRunCap: list.length >= query.effectivePerRunTop,
+        };
+      },
+    );
+
+    return aggregateBuildTestResults({
+      buildId,
+      projectId,
+      totalFetchedRuns: runs.length,
+      topRuns: query.topRuns,
+      requestedMaxResults: query.requestedMaxResults,
+      runSummaries,
+      summary,
+      perRunResults,
+    });
+  } catch (error) {
+    if (error instanceof AzureDevOpsError) {
+      throw error;
+    }
+
+    const statusCode = getErrorStatusCode(error);
+    const message = error instanceof Error ? error.message : String(error);
+
+    if (statusCode === 401 || /unauthorized|authentication/i.test(message)) {
+      throw new AzureDevOpsAuthenticationError(
+        `Failed to authenticate when fetching test results for build ${buildId}: ${message}`,
+        { cause: error },
+      );
+    }
+
+    if (statusCode === 403 || /forbidden|access denied/i.test(message)) {
+      throw new AzureDevOpsPermissionError(
+        `Permission denied when fetching test results for build ${buildId}: ${message}`,
+        { cause: error },
+      );
+    }
+
+    if (statusCode === 404 || /not found|does not exist/i.test(message)) {
+      throw new AzureDevOpsResourceNotFoundError(
+        `Build ${buildId} or project '${projectId}' not found: ${message}`,
+        { cause: error },
+      );
+    }
+
+    if (statusCode === 400) {
+      throw new AzureDevOpsValidationError(
+        `Invalid request while fetching test results for build ${buildId}: ${message}`,
+        undefined,
+        { cause: error },
+      );
+    }
+
+    throw new AzureDevOpsError(
+      `Failed to get test results for build ${buildId}: ${message}`,
+      { cause: error },
+    );
+  }
+}

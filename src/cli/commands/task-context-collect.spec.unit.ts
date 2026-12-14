@@ -1,7 +1,9 @@
-import { resolveTaskContextArtifactIncludes } from './task-context-collect';
+import { describe, test } from 'node:test';
+import { expect } from '../../shared/test/jest-compat.ts';
+import { resolveTaskContextArtifactIncludes } from './task-context-collect.ts';
 
-describe('task-context-collect CLI options', () => {
-  test('includes comments in the default artifact set', () => {
+void describe('task-context-collect CLI options', () => {
+  void test('includes comments in the default artifact set', () => {
     expect(resolveTaskContextArtifactIncludes({ workItemId: 123 })).toEqual({
       includeWiki: true,
       includePrs: true,
@@ -11,7 +13,7 @@ describe('task-context-collect CLI options', () => {
     });
   });
 
-  test('requires include-comments in selective artifact mode', () => {
+  void test('requires include-comments in selective artifact mode', () => {
     expect(
       resolveTaskContextArtifactIncludes({
         workItemId: 123,

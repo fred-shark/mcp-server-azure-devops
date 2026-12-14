@@ -1,27 +1,16 @@
-import { WebApi } from 'azure-devops-node-api';
-import {
-  GitChange,
-  GitVersionType,
-} from 'azure-devops-node-api/interfaces/GitInterfaces';
-import { createTwoFilesPatch } from 'diff';
-import { AzureDevOpsError } from '../../../shared/errors';
-import {
+import type { WebApi } from 'azure-devops-node-api';
+import { GitVersionType } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import { buildGitChangesDiffs } from '../../../shared/utils/git-diff.ts';
+import type {
   CommitWithContent,
   ListCommitsOptions,
   ListCommitsResponse,
-} from '../types';
-
-async function streamToString(stream: NodeJS.ReadableStream): Promise<string> {
-  const chunks: Buffer[] = [];
-  return await new Promise<string>((resolve, reject) => {
-    stream.on('data', (c) => chunks.push(Buffer.from(c)));
-    stream.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    stream.on('error', (err) => reject(err));
-  });
-}
+} from '../types.ts';
 
 /**
- * List commits on a branch including their file level diffs
+ * List commits on a branch including their file-level diffs with bounded
+ * concurrency, blob size limits, and binary file guards.
  */
 export async function listCommits(
   connection: WebApi,
@@ -46,18 +35,6 @@ export async function listCommits(
       return { commits: [] };
     }
 
-    const getBlobText = async (objId?: string): Promise<string> => {
-      if (!objId) {
-        return '';
-      }
-      const stream = await gitApi.getBlobContent(
-        options.repositoryId,
-        objId,
-        options.projectId,
-      );
-      return stream ? await streamToString(stream) : '';
-    };
-
     const commitsWithContent: CommitWithContent[] = [];
 
     for (const commit of commits) {
@@ -72,22 +49,11 @@ export async function listCommits(
         options.projectId,
       );
       const changeEntries = commitChanges?.changes ?? [];
-
-      const files = await Promise.all(
-        changeEntries.map(async (entry: GitChange) => {
-          const path = entry.item?.path || entry.originalPath || '';
-          const [oldContent, newContent] = await Promise.all([
-            getBlobText(entry.item?.originalObjectId),
-            getBlobText(entry.item?.objectId),
-          ]);
-          const patch = createTwoFilesPatch(
-            entry.originalPath || path,
-            path,
-            oldContent,
-            newContent,
-          );
-          return { path, patch };
-        }),
+      const files = await buildGitChangesDiffs(
+        gitApi,
+        options.repositoryId,
+        options.projectId,
+        changeEntries,
       );
 
       commitsWithContent.push({

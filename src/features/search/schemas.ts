@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { defaultOrg, defaultProject } from '../../utils/environment';
 
 /**
  * Schema for searching code in Azure DevOps repositories
@@ -9,12 +8,14 @@ export const SearchCodeSchema = z.object({
   organizationId: z
     .string()
     .optional()
-    .describe(`The ID or name of the organization (Default: ${defaultOrg})`),
+    .describe(
+      'Organization (Azure DevOps Services) or collection (Azure DevOps Server) override (defaults to configured organization or collection)',
+    ),
   projectId: z
     .string()
     .optional()
     .describe(
-      `The ID or name of the project to search in (Default: ${defaultProject}). If not provided, the default project will be used.`,
+      'The ID or name of the project to search in (defaults to AZURE_DEVOPS_DEFAULT_PROJECT)',
     ),
   filters: z
     .object({
@@ -27,7 +28,9 @@ export const SearchCodeSchema = z.object({
       CodeElement: z
         .array(z.string())
         .optional()
-        .describe('Filter by code element types (function, class, etc.)'),
+        .describe(
+          'Filter by code element types (for example, function or class)',
+        ),
     })
     .optional()
     .describe('Optional filters to narrow search results'),
@@ -64,7 +67,9 @@ export const SearchWikiSchema = z.object({
   organizationId: z
     .string()
     .optional()
-    .describe(`The ID or name of the organization (Default: ${defaultOrg})`),
+    .describe(
+      'Organization (Azure DevOps Services) or collection (Azure DevOps Server) override (defaults to configured organization or collection)',
+    ),
   projectId: z
     .string()
     .optional()
@@ -107,7 +112,9 @@ export const SearchWorkItemsSchema = z.object({
   organizationId: z
     .string()
     .optional()
-    .describe(`The ID or name of the organization (Default: ${defaultOrg})`),
+    .describe(
+      'Organization (Azure DevOps Services) or collection (Azure DevOps Server) override (defaults to configured organization or collection)',
+    ),
   projectId: z
     .string()
     .optional()
@@ -123,11 +130,15 @@ export const SearchWorkItemsSchema = z.object({
       'System.WorkItemType': z
         .array(z.string())
         .optional()
-        .describe('Filter by work item types (Bug, Task, User Story, etc.)'),
+        .describe(
+          'Filter by work item types (for example, Bug, Task, or User Story)',
+        ),
       'System.State': z
         .array(z.string())
         .optional()
-        .describe('Filter by work item states (New, Active, Closed, etc.)'),
+        .describe(
+          'Filter by work item states (for example, New, Active, or Closed)',
+        ),
       'System.AssignedTo': z
         .array(z.string())
         .optional()

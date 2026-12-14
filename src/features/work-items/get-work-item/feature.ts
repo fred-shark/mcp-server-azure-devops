@@ -1,14 +1,14 @@
-import { WebApi } from 'azure-devops-node-api';
+import type { WebApi } from 'azure-devops-node-api';
+import type { WorkItemTypeFieldWithReferences } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
 import {
   WorkItemExpand,
   WorkItemTypeFieldsExpandLevel,
-  WorkItemTypeFieldWithReferences,
-} from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces';
+} from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
 import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsError,
-} from '../../../shared/errors';
-import { WorkItem } from '../types';
+} from '../../../shared/errors/index.ts';
+import type { WorkItem } from '../types.ts';
 
 const workItemTypeFieldsCache: Record<
   string,
@@ -57,29 +57,44 @@ export async function getWorkItem(
     }
 
     // Extract project and work item type to get all possible fields
-    const projectName = workItem.fields?.['System.TeamProject'];
-    const workItemType = workItem.fields?.['System.WorkItemType'];
+    const rawProjectName: unknown = workItem.fields?.['System.TeamProject'];
+    const rawWorkItemType: unknown = workItem.fields?.['System.WorkItemType'];
+    const projectName =
+      typeof rawProjectName === 'string'
+        ? rawProjectName
+        : typeof rawProjectName === 'number'
+          ? String(rawProjectName)
+          : '';
+    const workItemType =
+      typeof rawWorkItemType === 'string'
+        ? rawWorkItemType
+        : typeof rawWorkItemType === 'number'
+          ? String(rawWorkItemType)
+          : '';
 
     if (!projectName || !workItemType) {
       // If we can't determine the project or type, return the original work item
       return workItem;
     }
 
-    // Get all possible fields for this work item type
-    const allFields =
-      workItemTypeFieldsCache[projectName.toString()]?.[
-        workItemType.toString()
-      ] ??
-      (await witApi.getWorkItemTypeFieldsWithReferences(
-        projectName.toString(),
-        workItemType.toString(),
+    // Get all possible fields for this work item type without caching null/undefined responses
+    let allFields = workItemTypeFieldsCache[projectName]?.[workItemType];
+    if (!allFields) {
+      const fetchedFields = await witApi.getWorkItemTypeFieldsWithReferences(
+        projectName,
+        workItemType,
         WorkItemTypeFieldsExpandLevel.All,
-      ));
-
-    workItemTypeFieldsCache[projectName.toString()] = {
-      ...workItemTypeFieldsCache[projectName.toString()],
-      [workItemType.toString()]: allFields,
-    };
+      );
+      if (Array.isArray(fetchedFields)) {
+        allFields = fetchedFields;
+        workItemTypeFieldsCache[projectName] = {
+          ...workItemTypeFieldsCache[projectName],
+          [workItemType]: fetchedFields,
+        };
+      } else {
+        allFields = [];
+      }
+    }
 
     // Create a new work item object with all fields
     const enhancedWorkItem = { ...workItem };
@@ -95,7 +110,8 @@ export async function getWorkItem(
         field.referenceName &&
         !(field.referenceName in enhancedWorkItem.fields)
       ) {
-        enhancedWorkItem.fields[field.referenceName] = field.defaultValue;
+        const defaultValue: unknown = field.defaultValue;
+        enhancedWorkItem.fields[field.referenceName] = defaultValue;
       }
     }
 

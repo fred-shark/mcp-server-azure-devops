@@ -1,10 +1,8 @@
-import { WebApi } from 'azure-devops-node-api';
-import { AzureDevOpsError } from '../../../shared/errors';
-import { ListPullRequestsOptions, PullRequest } from '../types';
-import {
-  GitPullRequestSearchCriteria,
-  PullRequestStatus,
-} from 'azure-devops-node-api/interfaces/GitInterfaces';
+import type { WebApi } from 'azure-devops-node-api';
+import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import type { ListPullRequestsOptions, PullRequest } from '../types.ts';
+import type { GitPullRequestSearchCriteria } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import { PullRequestStatus } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 
 /**
  * List pull requests for a repository
@@ -47,7 +45,7 @@ export async function listPullRequests(
           searchCriteria.status = PullRequestStatus.Completed;
           break;
         case 'all':
-          // Don't set status to get all
+          searchCriteria.status = PullRequestStatus.All;
           break;
       }
     }

@@ -1,7 +1,7 @@
-import { WebApi } from 'azure-devops-node-api';
-import { GitRefUpdate } from 'azure-devops-node-api/interfaces/GitInterfaces';
-import { AzureDevOpsError } from '../../../shared/errors';
-import { CreateBranchOptions } from '../types';
+import type { WebApi } from 'azure-devops-node-api';
+import type { GitRefUpdate } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import type { CreateBranchOptions } from '../types.ts';
 
 /**
  * Create a new branch from an existing one
@@ -35,7 +35,11 @@ export async function createBranch(
       options.repositoryId,
       options.projectId,
     );
-    if (!result.every((r) => r.success)) {
+    if (
+      !Array.isArray(result) ||
+      result.length === 0 ||
+      !result.every((r) => r.success)
+    ) {
       throw new AzureDevOpsError('Failed to create new branch');
     }
   } catch (error) {

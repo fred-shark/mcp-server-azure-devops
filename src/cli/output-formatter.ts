@@ -1,59 +1,52 @@
+import { redactSecrets } from '../shared/errors/azure-devops-errors.ts';
+
 export type OutputFormat = 'json' | 'pretty';
 
 /**
- * Format output based on the specified format
+ * Format output. `json` is compact, `pretty` is indented; plain-text tool
+ * results are printed as-is. `quiet` forces compact JSON.
  */
 export function formatOutput(
-  data: any,
+  data: unknown,
   format: OutputFormat = 'json',
   quiet: boolean = false,
 ): string {
-  if (quiet) {
-    // Just the data, no extra formatting
-    return JSON.stringify(data);
+  if (typeof data === 'string') {
+    return data;
   }
-
-  switch (format) {
-    case 'pretty':
-      return JSON.stringify(data, null, 2);
-    case 'json':
-    default:
-      return JSON.stringify(data);
+  if (!quiet && format === 'pretty') {
+    return JSON.stringify(data, null, 2) ?? '';
   }
+  return JSON.stringify(data) ?? '';
 }
 
 /**
- * Print formatted output to stdout
+ * Print formatted output to stdout.
  */
 export function printOutput(
-  data: any,
+  data: unknown,
   format: OutputFormat = 'json',
   quiet: boolean = false,
 ): void {
-  const output = formatOutput(data, format, quiet);
-  console.log(output);
+  process.stdout.write(`${formatOutput(data, format, quiet)}\n`);
 }
 
 /**
- * Print error output to stderr
+ * Print an error as JSON to stderr, with secrets redacted.
  */
-export function printError(error: any, format: OutputFormat = 'json'): void {
+export function printError(
+  error: unknown,
+  format: OutputFormat = 'json',
+): void {
   const errorObj =
     error instanceof Error
-      ? {
-          error: error.name,
-          message: error.message,
-          stack: error.stack,
-        }
-      : {
-          error: 'Unknown error',
-          message: String(error),
-        };
+      ? { error: error.name, message: redactSecrets(error.message) }
+      : { error: 'Unknown error', message: redactSecrets(String(error)) };
 
   const output =
     format === 'pretty'
       ? JSON.stringify(errorObj, null, 2)
       : JSON.stringify(errorObj);
 
-  console.error(output);
+  process.stderr.write(`${output}\n`);
 }

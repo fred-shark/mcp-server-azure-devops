@@ -1,123 +1,162 @@
-# Azure DevOps MCP Server Tools Documentation
+# Azure DevOps MCP Server Tools Reference
 
-This directory contains documentation for all tools available in the Azure DevOps MCP server. Each tool is documented with examples, parameters, response formats, and error handling information.
+<!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
 
-## Navigation
+The Model Context Protocol (MCP) server `mcp-server-azure-devops` registers **77 tools** across **13 toolsets** (**51 read-only** and **26 write**), plus `ado://` resources and events.
 
-- [Core Navigation Tools](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/core-navigation.md) - Overview of tools for navigating Azure DevOps resources
-  - [Organizations](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/organizations.md) - Tools for working with organizations
-  - [Projects](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/projects.md) - Tools for working with projects
-  - [Repositories](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/repositories.md) - Tools for working with Git repositories
-  - [Pull Requests](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/pull-requests.md) - Tools for working with pull requests
-  - [Work Items](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/work-items.md) - Tools for working with work items
-  - [Pipelines](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/pipelines.md) - Tools for working with pipelines
-- [Resource URIs](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/resources.md) - Documentation for accessing repository content via resource URIs
+Enable `--read-only` or `AZURE_DEVOPS_READ_ONLY=true` to expose only the 51 read-only tools. Read-only mode blocks `get_work_item_attachment` because that tool writes downloaded files to the local filesystem.
 
-## Tools by Category
+Prompt-injection Spotlighting stays enabled by default (`AZURE_DEVOPS_SPOTLIGHTING=true`) and wraps every `tools/call` text response in per-call 128-bit hexadecimal nonce delimiters. See [Prompt-Injection Spotlighting Format](../configuration.md#prompt-injection-spotlighting-format) for the exact wrapper format and opt-out flag.
 
-## CLI Workflow Commands
+## Toolset Navigation
 
-### task-context-collect
+| Toolset | Reference Guide | Tool Count | Access Split | Scope |
+| --- | --- | --- | --- | --- |
+| `users` | [Users](./user-tools.md) | 1 | 1 read-only | Authenticated user profile on Azure DevOps Services |
+| `organizations` | [Organizations](./organizations.md) | 1 | 1 read-only | Accessible organizations on Azure DevOps Services |
+| `projects` | [Projects](./projects.md) | 4 | 4 read-only | Projects, process metadata, and teams |
+| `repositories` | [Repositories](./repositories.md) | 10 | 8 read-only, 2 write | Git repositories, files, trees, branches, and commits |
+| `work-items` | [Work Items](./work-items.md) | 11 | 4 read-only, 7 write | Work items, links, comments, revisions, and attachments |
+| `search` | [Search](./search.md) | 3 | 3 read-only | Code, wiki, and work item search |
+| `pull-requests` | [Pull Requests](./pull-requests.md) | 12 | 5 read-only, 7 write | Pull requests, comments, reviews, votes, checks, and merges |
+| `pipelines` | [Pipelines](./pipelines.md) | 10 | 8 read-only, 2 write | Pipelines, runs, artifacts, timelines, logs, tests, and retries |
+| `wikis` | [Wikis](./wiki.md) | 6 | 3 read-only, 3 write | Project wikis, code wikis, and wiki pages |
+| `test-plans` | [Test Plans](./test-plans.md) | 10 | 5 read-only, 5 write | Test plans, suites, and test cases |
+| `work` | [Work and Sprints](./work.md) | 4 | 4 read-only | Project iterations, team sprints, settings, and sprint items |
+| `analytics` | [Analytics](./analytics.md) | 3 | 3 read-only | Open Data Protocol (OData) v4 schema, queries, and metrics |
+| `events` | [Events](./events.md) | 2 | 2 read-only | Event type catalog and bounded cursor polling |
 
-`task-context-collect` is a CLI-only workflow command for collecting an evidence pack for a completed root work item. It is intentionally not exposed as a single MCP tool and does not generate an AI `summary.md`.
+Additional reference guides in this directory:
 
-Minimal example:
+- [Core Navigation Tools](./core-navigation.md) walks through top-down discovery across organizations, projects, repositories, and pull requests.
+- [Resource URIs](./resources.md) documents all nine `ado://` resource templates, subscriptions, and event feeds.
 
-```bash
-azdevops-cli task-context-collect --work-item-id 12345
-```
+## Tools by Toolset
 
-Full example:
+### User Tools (`users`)
 
-```bash
-azdevops-cli task-context-collect \
-  --project "MyProject" \
-  --work-item-id 12345 \
-  --out ".ai-context/tasks/12345" \
-  --include-wiki \
-  --include-prs \
-  --include-commits \
-  --include-comments \
-  --include-checks \
-  --include-raw
-```
+- [`get_me`](./user-tools.md#get_me) (`read-only`, Services only): Get details of the authenticated user (`id`, `displayName`, `email`).
 
-Default output is `.ai-context/tasks/<workItemId>`. The command writes `manifest.json`, `README.md`, `work-items/`, `links/`, `pull-requests/`, `commits/`, `wiki/`, and `prompts/summarize-task.prompt.md`. Wiki pages are downloaded only from explicit links found in scope work items and collected PR/comment text; the command does not run text search across wiki content.
+### Organization Tools (`organizations`)
 
-Without artifact include flags, work item comments are collected by default together with wiki pages, pull requests, and commits. In a selective run, use `--include-comments`. Normalized comments are written to `work-items/comments/<id>.comments.md` for the root work item and direct children included in full collection; raw aggregated responses are written under `work-items/comments/raw/` when raw output is enabled.
+- [`list_organizations`](./organizations.md#list_organizations) (`read-only`, Services only): List all Azure DevOps Services organizations accessible to the active credentials.
 
-The command also creates a deterministic compact analysis pack under `output/analysis/`:
+### Project Tools (`projects`)
 
-- `00-inventory.md` / `00-inventory.json`
-- `01-work-items-compact.md` / `01-work-items-compact.json`
-- `02-wiki-index.md` / `02-wiki-index.json`
-- `03-pr-index.md` / `03-pr-index.json`
-- `04-commits-compact.md` / `04-commits-compact.json`
-- `05-analysis-input.md`
+- [`list_projects`](./projects.md#list_projects) (`read-only`): List all projects in an organization or collection.
+- [`get_project`](./projects.md#get_project) (`read-only`): Get core metadata for a specific project (use `get_project_details` for process, work item types, and teams).
+- [`get_project_details`](./projects.md#get_project_details) (`read-only`): Get comprehensive project details including process, work item types, fields, and teams.
+- [`list_teams`](./projects.md#list_teams) (`read-only`): List teams in a project or across all projects in the organization or collection.
 
-For Qwen or another LLM with limited context, start with `output/analysis/05-analysis-input.md` and then read the other compact files only when needed. Recent work item comment excerpts are included in the compact work item data. Do not load `manifest.json`, `links/extracted-links.md`, raw JSON, full work item or PR comments, full PR changes, large wiki pages, or `commits/commits.md` into model context.
+### Repository Tools (`repositories`)
 
-Repeated collector runs overwrite only generated analysis files in `output/analysis/`. Existing `output/summary.md`, `output/summary-review.md`, and user notes under `output/` are preserved.
+- [`get_repository`](./repositories.md#get_repository) (`read-only`): Get core metadata for a specific repository (use `get_repository_details` for branch statistics and refs).
+- [`get_repository_details`](./repositories.md#get_repository_details) (`read-only`): Get detailed repository metadata including branch statistics and refs.
+- [`list_repositories`](./repositories.md#list_repositories) (`read-only`): List repositories in a project.
+- [`get_file_content`](./repositories.md#get_file_content) (`read-only`): Get content of a file or directory from a repository.
+- [`get_all_repositories_tree`](./repositories.md#get_all_repositories_tree) (`read-only`): Display a hierarchical file tree across multiple repositories on their default branches.
+- [`get_repository_tree`](./repositories.md#get_repository_tree) (`read-only`): Display a hierarchical file tree for one repository from an optional starting path.
+- [`create_branch`](./repositories.md#create_branch) (`write`): Create a new branch from an existing branch.
+- [`create_commit`](./repositories.md#create_commit) (`write`): Commit file additions, edits, or deletions using search/replace entries or unified diffs.
+- [`list_commits`](./repositories.md#list_commits) (`read-only`): List recent commits on a branch with file-level diff content.
+- [`list_branches`](./repositories.md#list_branches) (`read-only`): List branches in a Git repository with optional filters, statuses, pagination, and ahead/behind statistics.
 
-The root work item and direct children are scope work items. Non-parent-child related work items are saved as context references only; the collector does not recursively traverse them and does not collect PRs, commits, checks, or comments for them.
+### Work Item Tools (`work-items`)
 
-Direct children are grouped by the dynamic `Activity` field, with missing values grouped under `Unknown`. `--activity-filter` limits full child artifact collection to the selected Activity and records that filter in the manifest warnings.
+- [`list_work_items`](./work-items.md#list_work_items) (`read-only`): List work items in a project using Work Item Query Language (WIQL) or a saved query.
+- [`get_work_item`](./work-items.md#get_work_item) (`read-only`): Retrieve details of a specific work item by ID.
+- [`create_work_item`](./work-items.md#create_work_item) (`write`): Create a new work item.
+- [`update_work_item`](./work-items.md#update_work_item) (`write`): Update fields, state, or tags on an existing work item.
+- [`manage_work_item_link`](./work-items.md#manage_work_item_link) (`write`): Add, remove, or update relationship links between work items.
+- [`get_work_item_comments`](./work-items.md#get_work_item_comments) (`read-only`): Get comments and discussion history for a work item.
+- [`add_work_item_comment`](./work-items.md#add_work_item_comment) (`write`): Add a Markdown or HTML comment to a work item.
+- [`get_work_item_revisions`](./work-items.md#get_work_item_revisions) (`read-only`): Get revision history for a work item or fetch a specific revision number.
+- [`create_work_item_attachment`](./work-items.md#create_work_item_attachment) (`write`): Upload a local file and attach it to a work item (disabled on HTTP transport).
+- [`get_work_item_attachment`](./work-items.md#get_work_item_attachment) (`write`): Download a work item attachment to local disk (disabled on HTTP transport and in `--read-only` mode).
+- [`delete_work_item_attachment`](./work-items.md#delete_work_item_attachment) (`write`): Remove an attachment link from a work item.
 
-Azure DevOps Server on-premises is supported through the existing configuration and PAT auth path. APIs that are unavailable on a server version degrade to manifest warnings instead of failing the whole collection.
+### Search Tools (`search`)
 
-### Organization Tools
+- [`search_code`](./search.md#search_code) (`read-only`): Search for code across repositories in a project.
+- [`search_wiki`](./search.md#search_wiki) (`read-only`): Search for content across wiki pages in a project.
+- [`search_work_items`](./search.md#search_work_items) (`read-only`): Search for work items across projects.
 
-- [`list_organizations`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/organizations.md#list_organizations) - List all Azure DevOps organizations accessible to the user
+### Pull Request Tools (`pull-requests`)
 
-### Project Tools
+- [`create_pull_request`](./pull-requests.md#create_pull_request) (`write`): Create a pull request with reviewers, linked work items, and optional tags.
+- [`get_pull_request`](./pull-requests.md#get_pull_request) (`read-only`): Get a pull request by ID without requiring a repository ID.
+- [`list_pull_requests`](./pull-requests.md#list_pull_requests) (`read-only`): List pull requests in a repository with optional status and branch filters.
+- [`get_pull_request_comments`](./pull-requests.md#get_pull_request_comments) (`read-only`): Get comment threads from a pull request.
+- [`add_pull_request_comment`](./pull-requests.md#add_pull_request_comment) (`write`): Add a comment or open a review thread on a pull request.
+- [`update_pull_request`](./pull-requests.md#update_pull_request) (`write`): Update pull request metadata, status, draft state, reviewers, linked work items, and tags.
+- [`get_pull_request_changes`](./pull-requests.md#get_pull_request_changes) (`read-only`): Get changed files, unified diffs, branch refs, and policy evaluations.
+- [`get_pull_request_checks`](./pull-requests.md#get_pull_request_checks) (`read-only`): Summarize status checks, policy evaluations, and linked pipeline runs.
+- [`update_pull_request_thread_status`](./pull-requests.md#update_pull_request_thread_status) (`write`): Update the status of a comment thread on a pull request.
+- [`merge_pull_request`](./pull-requests.md#merge_pull_request) (`write`): Complete an active pull request or manage auto-complete settings.
+- [`vote_pull_request`](./pull-requests.md#vote_pull_request) (`write`): Cast or reset a reviewer vote on a pull request.
+- [`manage_pull_request_reviewers`](./pull-requests.md#manage_pull_request_reviewers) (`write`): List, add, update, or remove required and optional pull request reviewers.
 
-- [`list_projects`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/projects.md#list_projects) - List all projects in the organization
-- [`get_project`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/projects.md#get_project) - Get details of a specific project
+### Pipeline Tools (`pipelines`)
 
-### Repository Tools
+- [`list_pipelines`](./pipelines.md#list_pipelines) (`read-only`): List pipelines in a project.
+- [`get_pipeline`](./pipelines.md#get_pipeline) (`read-only`): Get details of a specific pipeline by ID or name.
+- [`list_pipeline_runs`](./pipelines.md#list_pipeline_runs) (`read-only`): List recent runs for a pipeline with optional filters.
+- [`get_pipeline_run`](./pipelines.md#get_pipeline_run) (`read-only`): Get details and artifact summaries for a specific pipeline run.
+- [`download_pipeline_artifact`](./pipelines.md#download_pipeline_artifact) (`read-only`): Download a text file from a pipeline run artifact.
+- [`pipeline_timeline`](./pipelines.md#pipeline_timeline) (`read-only`): Retrieve stage and job timeline records for a pipeline run.
+- [`get_pipeline_log`](./pipelines.md#get_pipeline_log) (`read-only`): Retrieve a pipeline log in plain text or JSON format.
+- [`trigger_pipeline`](./pipelines.md#trigger_pipeline) (`write`): Trigger a pipeline run with optional parameters, stages, and variables.
+- [`get_build_test_results`](./pipelines.md#get_build_test_results) (`read-only`): Retrieve test run summaries and failing test results with stack traces for a run.
+- [`retry_pipeline_stage`](./pipelines.md#retry_pipeline_stage) (`write`): Retry, cancel, or run a stage in a pipeline run on Azure DevOps Services or Server 2020+.
 
-- [`list_repositories`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/repositories.md#list_repositories) - List all repositories in a project
-- [`get_repository`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/repositories.md#get_repository) - Get details of a specific repository
-- [`get_repository_details`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/repositories.md#get_repository_details) - Get detailed information about a repository
-- [`get_file_content`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/repositories.md#get_file_content) - Get content of a file or directory from a repository
+### Wiki Tools (`wikis`)
 
-### Pull Request Tools
+- [`get_wikis`](./wiki.md#get_wikis) (`read-only`): List wikis in a project or organization.
+- [`get_wiki_page`](./wiki.md#get_wiki_page) (`read-only`): Get the content of a wiki page.
+- [`create_wiki`](./wiki.md#create_wiki) (`write`): Create a project wiki or code wiki.
+- [`update_wiki_page`](./wiki.md#update_wiki_page) (`write`): Update the content of an existing wiki page.
+- [`list_wiki_pages`](./wiki.md#list_wiki_pages) (`read-only`): List pages inside a wiki.
+- [`create_wiki_page`](./wiki.md#create_wiki_page) (`write`): Create a new wiki page or update an existing page at the same path.
 
-- [`create_pull_request`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/pull-requests.md#create_pull_request) - Create a new pull request
-- [`get_pull_request`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/pull-requests.md#get_pull_request) - Get a pull request by ID
-- [`list_pull_requests`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/pull-requests.md#list_pull_requests) - List pull requests in a repository
-- [`add_pull_request_comment`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/pull-requests.md#add_pull_request_comment) - Add a comment to a pull request
-- [`get_pull_request_comments`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/pull-requests.md#get_pull_request_comments) - Get comments from a pull request
-- [`update_pull_request`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/pull-requests.md#update_pull_request) - Update an existing pull request (title, description, status, draft state, reviewers, work items)
+### Test Plans Tools (`test-plans`)
 
-### Work Item Tools
+- [`list_test_plans`](./test-plans.md#list_test_plans) (`read-only`): List test plans in a project with optional filters and pagination.
+- [`get_test_plan`](./test-plans.md#get_test_plan) (`read-only`): Get details of a test plan by ID including its root suite ID.
+- [`create_test_plan`](./test-plans.md#create_test_plan) (`write`): Create a test plan in a project.
+- [`list_test_suites`](./test-plans.md#list_test_suites) (`read-only`): List test suites in a test plan as a flat list or tree.
+- [`get_test_suite`](./test-plans.md#get_test_suite) (`read-only`): Get details of a specific test suite by plan ID and suite ID.
+- [`create_test_suite`](./test-plans.md#create_test_suite) (`write`): Create a static, requirement-based, or query-based test suite.
+- [`list_suite_test_cases`](./test-plans.md#list_suite_test_cases) (`read-only`): List test cases linked to a test suite.
+- [`add_test_cases_to_suite`](./test-plans.md#add_test_cases_to_suite) (`write`): Attach existing Test Case work items to a test suite.
+- [`remove_test_cases_from_suite`](./test-plans.md#remove_test_cases_from_suite) (`write`): Detach test cases from a static test suite without deleting the work items.
+- [`create_test_case`](./test-plans.md#create_test_case) (`write`): Create a Test Case work item with structured steps XML and optional suite attachment.
 
-- [`get_work_item`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/work-items.md#get_work_item) - Retrieve a work item by ID
-- [`create_work_item`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/work-items.md#create_work_item) - Create a new work item
-- [`list_work_items`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/work-items.md#list_work_items) - List work items in a project
+### Work and Sprint Tools (`work`)
 
-### Pipeline Tools
+- [`list_iterations`](./work.md#list_iterations) (`read-only`): List project iteration classification nodes with both integer `id` and Universally Unique Identifier (UUID) `identifier`.
+- [`list_team_iterations`](./work.md#list_team_iterations) (`read-only`): List sprint iterations configured for a team (`past`, `current`, or `future`).
+- [`get_team_settings`](./work.md#get_team_settings) (`read-only`): Get team sprint, board, working days, and optional area path settings.
+- [`get_iteration_work_items`](./work.md#get_iteration_work_items) (`read-only`): Get work item relations for a team iteration with optional batched detail hydration.
 
-- [`list_pipelines`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/pipelines.md#list_pipelines) - List all pipelines in a project
-- [`get_pipeline`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/pipelines.md#get_pipeline) - Get details of a specific pipeline
-- [`list_pipeline_runs`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/pipelines.md#list_pipeline_runs) - List recent runs for a pipeline with filters
-- [`get_pipeline_run`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/pipelines.md#get_pipeline_run) - Get detailed information about a specific run
-- [`download_pipeline_artifact`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/pipelines.md#download_pipeline_artifact) - Download a file from pipeline artifacts as text
-- [`pipeline_timeline`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/pipelines.md#pipeline_timeline) - Retrieve the stage/job timeline for a run
-- [`get_pipeline_log`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/pipelines.md#get_pipeline_log) - Retrieve log contents in plain or JSON formats
-- [`trigger_pipeline`](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/pipelines.md#trigger_pipeline) - Trigger a pipeline run with customizable parameters
+### Analytics Tools (`analytics`)
 
-## Tool Structure
+- [`get_analytics_schema`](./analytics.md#get_analytics_schema) (`read-only`): Inspect OData v4 `$metadata` entity sets, properties, `Custom_*` fields, and navigation properties.
+- [`query_analytics`](./analytics.md#query_analytics) (`read-only`): Execute guarded OData v4 queries and `$apply` aggregations with `$batch` and same-origin `@odata.nextLink` paging.
+- [`get_analytics_metrics`](./analytics.md#get_analytics_metrics) (`read-only`): Run curated metric presets (`pipeline_pass_rate`, `pipeline_duration_percentiles`, `flaky_tests`, `failed_tests`, `work_item_cycle_time`, `work_item_counts`).
 
-Each tool documentation follows a consistent structure:
+### Events Tools (`events`)
 
-1. **Description**: Brief explanation of what the tool does
-2. **Parameters**: Required and optional parameters with explanations
-3. **Response**: Expected response format with examples
-4. **Error Handling**: Potential errors and how they're handled
-5. **Example Usage**: Code examples showing how to use the tool
-6. **Implementation Details**: Technical details about how the tool works
+- [`list_event_types`](./events.md#list_event_types) (`read-only`): List all five canonical Azure DevOps SEP-3415 event types and schemas.
+- [`poll_events`](./events.md#poll_events) (`read-only`): Poll buffered Azure DevOps events using SEP-3415 cursor semantics.
 
-## Examples
+## Tool Section Structure
 
-Examples of using multiple tools together can be found in the [Core Navigation Tools](https://github.com/tiberriver256/mcp-server-azure-devops/blob/main/docs/tools/core-navigation.md#common-use-cases) documentation.
+Every tool reference section across all 13 toolset files follows one five-part layout:
+
+1. Imperative summary with inline `- **Access**:` annotations and `- **Compatibility**:` bullets.
+2. `**Parameters**` four-column table (`Parameter`, `Type`, `Required`, `Description`) listing defaults in the description.
+3. `**Response**` section describing returned fields, with a concise JSON sample where helpful.
+4. `**Error Cases**` section listing typed error classes, validation errors, or protocol error codes.
+5. `**Example**` section with minimal JSON arguments ready to pass to `tools/call`.
+
+For multi-tool navigation workflows, see [Common Use Cases in Core Navigation Tools](./core-navigation.md#common-use-cases).

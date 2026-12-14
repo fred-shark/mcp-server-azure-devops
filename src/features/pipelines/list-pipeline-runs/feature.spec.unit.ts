@@ -1,20 +1,32 @@
-import { WebApi } from 'azure-devops-node-api';
+import assert from 'node:assert/strict';
+import { beforeEach, describe, it, mock } from 'node:test';
+import type { Mock } from 'node:test';
+import type { WebApi } from 'azure-devops-node-api';
 import {
   RunResult,
   RunState,
-} from 'azure-devops-node-api/interfaces/PipelinesInterfaces';
-import { listPipelineRuns } from './feature';
+} from 'azure-devops-node-api/interfaces/PipelinesInterfaces.js';
+import { listPipelineRuns } from './feature.ts';
 import {
   AzureDevOpsAuthenticationError,
   AzureDevOpsError,
   AzureDevOpsResourceNotFoundError,
-} from '../../../shared/errors';
-import { Run } from '../types';
+} from '../../../shared/errors/index.ts';
+import type { Run } from '../types.ts';
 
-describe('listPipelineRuns unit', () => {
+type RestGetFn = (
+  url: string,
+  options?: unknown,
+) => Promise<{
+  statusCode: number;
+  result: unknown;
+  headers: Record<string, string>;
+}>;
+
+void describe('listPipelineRuns unit', () => {
   let mockConnection: WebApi;
-  let mockPipelinesApi: any;
-  let mockRestGet: jest.Mock;
+  let mockGetPipelinesApi: Mock<() => Promise<unknown>>;
+  let mockRestGet: Mock<RestGetFn>;
 
   const sampleRuns: Run[] = [
     {
@@ -31,63 +43,123 @@ describe('listPipelineRuns unit', () => {
   ];
 
   beforeEach(() => {
-    jest.resetAllMocks();
+    mockRestGet = mock.fn<RestGetFn>(() =>
+      Promise.reject(new Error('Unexpected rest.get call')),
+    );
 
-    mockRestGet = jest.fn();
-
-    mockPipelinesApi = {
+    const mockPipelinesApi = {
       rest: { get: mockRestGet },
-      createRequestOptions: jest
-        .fn()
-        .mockReturnValue({ acceptHeader: 'application/json' }),
-      formatResponse: jest.fn().mockImplementation((result: any) => {
-        if (!result) {
+      createRequestOptions: mock.fn(() => ({
+        acceptHeader: 'application/json',
+      })),
+      formatResponse: mock.fn((result: unknown) => {
+        if (!result || typeof result !== 'object') {
           return [];
         }
-        return result.value ?? [];
+        return (result as { value?: Run[] }).value ?? [];
       }),
     };
 
+    mockGetPipelinesApi = mock.fn(() => Promise.resolve(mockPipelinesApi));
+
     mockConnection = {
       serverUrl: 'https://dev.azure.com/testorg',
-      getPipelinesApi: jest.fn().mockResolvedValue(mockPipelinesApi),
+      getPipelinesApi: mockGetPipelinesApi,
     } as unknown as WebApi;
   });
 
-  it('returns runs with continuation token from headers', async () => {
-    mockRestGet.mockResolvedValue({
-      statusCode: 200,
-      result: { value: sampleRuns },
-      headers: { 'x-ms-continuationtoken': 'token-from-header' },
-    });
+  void it('returns runs with continuation token from headers', async () => {
+    mockRestGet.mock.mockImplementation(() =>
+      Promise.resolve({
+        statusCode: 200,
+        result: { value: sampleRuns },
+        headers: { 'x-ms-continuationtoken': 'token-from-header' },
+      }),
+    );
 
     const result = await listPipelineRuns(mockConnection, {
       projectId: 'test-project',
       pipelineId: 42,
     });
 
-    expect(mockConnection.getPipelinesApi).toHaveBeenCalled();
-    expect(mockRestGet).toHaveBeenCalled();
-    expect(result.runs).toEqual(sampleRuns);
-    expect(result.continuationToken).toBe('token-from-header');
+    assert.strictEqual(mockGetPipelinesApi.mock.callCount(), 1);
+    assert.strictEqual(mockRestGet.mock.callCount(), 1);
+    assert.deepStrictEqual(result.runs, sampleRuns);
+    assert.strictEqual(result.continuationToken, 'token-from-header');
 
-    const [requestUrl] = mockRestGet.mock.calls[0];
+    const requestUrl = mockRestGet.mock.calls[0]?.arguments[0];
+    assert.ok(requestUrl);
     const url = new URL(requestUrl);
-    expect(url.searchParams.get('api-version')).toBe('7.1');
-    expect(url.searchParams.get('$top')).toBe('50');
+    assert.strictEqual(url.searchParams.get('api-version'), '7.1');
+    assert.deepStrictEqual(Array.from(url.searchParams.keys()), [
+      'api-version',
+    ]);
   });
 
-  it('applies filters, pagination, and branch normalization', async () => {
-    mockRestGet.mockResolvedValue({
-      statusCode: 200,
-      result: { value: [], continuationToken: 'body-token' },
-      headers: {},
-    });
+  void it('filters, sorts, and slices runs client-side with OpenAPI-compliant request URL', async () => {
+    const mixedRuns: Run[] = [
+      {
+        id: 201,
+        name: 'Run 201',
+        createdDate: new Date('2024-01-10T10:00:00Z'),
+        state: RunState.Completed,
+        result: RunResult.Succeeded,
+        resources: {
+          repositories: {
+            self: { refName: 'refs/heads/main' },
+          },
+        },
+      },
+      {
+        id: 202,
+        name: 'Run 202',
+        createdDate: new Date('2024-01-05T10:00:00Z'),
+        state: RunState.Completed,
+        result: RunResult.Succeeded,
+        resources: {
+          repositories: {
+            self: { refName: 'refs/heads/main' },
+          },
+        },
+      },
+      {
+        id: 203,
+        name: 'Run 203',
+        createdDate: new Date('2024-01-12T10:00:00Z'),
+        state: RunState.Completed,
+        result: RunResult.Failed,
+        resources: {
+          repositories: {
+            self: { refName: 'refs/heads/main' },
+          },
+        },
+      },
+      {
+        id: 204,
+        name: 'Run 204',
+        createdDate: new Date('2024-01-08T10:00:00Z'),
+        state: RunState.Completed,
+        result: RunResult.Succeeded,
+        resources: {
+          repositories: {
+            self: { refName: 'refs/heads/develop' },
+          },
+        },
+      },
+    ];
+
+    mockRestGet.mock.mockImplementation(() =>
+      Promise.resolve({
+        statusCode: 200,
+        result: { value: mixedRuns, continuationToken: 'body-token' },
+        headers: {},
+      }),
+    );
 
     const createdFrom = '2024-01-01T00:00:00Z';
     const createdTo = '2024-01-31T23:59:59Z';
 
-    await listPipelineRuns(mockConnection, {
+    const result = await listPipelineRuns(mockConnection, {
       projectId: 'test-project',
       pipelineId: 42,
       top: 20,
@@ -100,89 +172,117 @@ describe('listPipelineRuns unit', () => {
       orderBy: 'createdDate asc',
     });
 
-    const [requestUrl] = mockRestGet.mock.calls[0];
+    assert.strictEqual(mockRestGet.mock.callCount(), 1);
+    const requestUrl = mockRestGet.mock.calls[0]?.arguments[0];
+    assert.ok(requestUrl);
     const url = new URL(requestUrl);
 
-    expect(url.searchParams.get('$top')).toBe('20');
-    expect(url.searchParams.get('continuationToken')).toBe('next-token');
-    expect(url.searchParams.get('branch')).toBe('refs/heads/main');
-    expect(url.searchParams.get('state')).toBe('completed');
-    expect(url.searchParams.get('result')).toBe('succeeded');
-    expect(url.searchParams.get('createdDate/min')).toBe(createdFrom);
-    expect(url.searchParams.get('createdDate/max')).toBe(createdTo);
-    expect(url.searchParams.get('orderBy')).toBe('createdDate asc');
+    assert.deepStrictEqual(Array.from(url.searchParams.keys()), [
+      'api-version',
+    ]);
+    assert.deepStrictEqual(
+      result.runs.map((r) => r.id),
+      [202, 201],
+    );
   });
 
-  it('clamps top to 100 and preserves ref-prefixed branches', async () => {
-    mockRestGet.mockResolvedValue({
-      statusCode: 200,
-      result: { value: [] },
-      headers: {},
-    });
+  void it('clamps top to 100 and matches ref-prefixed branches', async () => {
+    const manyRuns: Run[] = Array.from({ length: 120 }, (_, i) => ({
+      id: i + 1,
+      name: `Run ${i + 1}`,
+      createdDate: new Date(Date.UTC(2024, 0, 1, 0, i)),
+      state: RunState.Completed,
+      result: RunResult.Succeeded,
+      resources: {
+        repositories: {
+          self: { refName: 'refs/heads/develop' },
+        },
+      },
+    }));
 
-    await listPipelineRuns(mockConnection, {
+    mockRestGet.mock.mockImplementation(() =>
+      Promise.resolve({
+        statusCode: 200,
+        result: { value: manyRuns },
+        headers: {},
+      }),
+    );
+
+    const result = await listPipelineRuns(mockConnection, {
       projectId: 'test-project',
       pipelineId: 42,
       top: 150,
       branch: 'refs/heads/develop',
     });
 
-    const [requestUrl] = mockRestGet.mock.calls[0];
-    const url = new URL(requestUrl);
-
-    expect(url.searchParams.get('$top')).toBe('100');
-    expect(url.searchParams.get('branch')).toBe('refs/heads/develop');
+    assert.strictEqual(mockRestGet.mock.callCount(), 1);
+    assert.strictEqual(result.runs.length, 100);
+    assert.strictEqual(result.runs[0]?.id, 120);
   });
 
-  it('extracts continuation token from body when header missing', async () => {
-    mockRestGet.mockResolvedValue({
-      statusCode: 200,
-      result: { value: [], continuationToken: 'body-token' },
-      headers: {},
-    });
+  void it('extracts continuation token from body when header missing', async () => {
+    mockRestGet.mock.mockImplementation(() =>
+      Promise.resolve({
+        statusCode: 200,
+        result: { value: [], continuationToken: 'body-token' },
+        headers: {},
+      }),
+    );
 
     const result = await listPipelineRuns(mockConnection, {
       projectId: 'test-project',
       pipelineId: 42,
     });
 
-    expect(result.continuationToken).toBe('body-token');
+    assert.strictEqual(result.continuationToken, 'body-token');
   });
 
-  it('throws resource not found when API returns 404', async () => {
-    mockRestGet.mockResolvedValue({
-      statusCode: 404,
-      result: null,
-      headers: {},
-    });
-
-    await expect(
-      listPipelineRuns(mockConnection, {
-        projectId: 'test-project',
-        pipelineId: 999,
+  void it('throws resource not found when API returns 404', async () => {
+    mockRestGet.mock.mockImplementation(() =>
+      Promise.resolve({
+        statusCode: 404,
+        result: null,
+        headers: {},
       }),
-    ).rejects.toBeInstanceOf(AzureDevOpsResourceNotFoundError);
+    );
+
+    await assert.rejects(
+      () =>
+        listPipelineRuns(mockConnection, {
+          projectId: 'test-project',
+          pipelineId: 999,
+        }),
+      AzureDevOpsResourceNotFoundError,
+    );
   });
 
-  it('maps authentication errors', async () => {
-    mockRestGet.mockRejectedValue(new Error('401 Unauthorized'));
+  void it('maps authentication errors', async () => {
+    mockRestGet.mock.mockImplementation(() =>
+      Promise.reject(new Error('401 Unauthorized')),
+    );
 
-    await expect(
-      listPipelineRuns(mockConnection, {
-        projectId: 'test-project',
-        pipelineId: 42,
-      }),
-    ).rejects.toBeInstanceOf(AzureDevOpsAuthenticationError);
+    await assert.rejects(
+      () =>
+        listPipelineRuns(mockConnection, {
+          projectId: 'test-project',
+          pipelineId: 42,
+        }),
+      AzureDevOpsAuthenticationError,
+    );
   });
 
-  it('wraps unexpected errors', async () => {
-    mockRestGet.mockRejectedValue(new Error('Boom'));
+  void it('wraps unexpected errors', async () => {
+    mockRestGet.mock.mockImplementation(() =>
+      Promise.reject(new Error('Boom')),
+    );
 
-    await expect(
-      listPipelineRuns(mockConnection, {
-        projectId: 'test-project',
-        pipelineId: 42,
-      }),
-    ).rejects.toBeInstanceOf(AzureDevOpsError);
+    await assert.rejects(
+      () =>
+        listPipelineRuns(mockConnection, {
+          projectId: 'test-project',
+          pipelineId: 42,
+        }),
+      AzureDevOpsError,
+    );
   });
 });

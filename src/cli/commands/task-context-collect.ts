@@ -1,15 +1,16 @@
 import { Command } from 'commander';
-import { WebApi } from 'azure-devops-node-api';
-import { getConfig } from '../../index';
+import type { ToolContext } from '../../shared/session/azure-devops-session.ts';
 import {
   collectTaskContext,
   defaultOutputDir,
+} from '../../workflows/task-context-export/index.ts';
+import type {
   TaskContextCollectCliOptions,
   TaskContextCollectOptions,
-} from '../../workflows/task-context-export';
+} from '../../workflows/task-context-export/index.ts';
 
 export function createTaskContextCollectCommand(
-  getConnection: () => Promise<WebApi>,
+  getSession: () => ToolContext,
 ): Command {
   const command = new Command('task-context-collect');
   command
@@ -31,20 +32,21 @@ export function createTaskContextCollectCommand(
     )
     .option('--include-raw', 'Write raw JSON files', true)
     .action(async (options: TaskContextCollectCliOptions) => {
-      const config = getConfig();
-      const project = options.project ?? config.defaultProject;
-      if (!project || project === 'no default project') {
+      const ctx = getSession();
+      const project = ctx.resolveOptionalProjectId(options.project);
+      if (!project) {
         throw new Error(
           'Project is not specified. Pass --project or configure default project in environment/config.',
         );
       }
 
-      const connection = await getConnection();
+      const connection = await ctx.getWebApi();
       const outputDir = options.out ?? defaultOutputDir(options.workItemId);
       const includes = resolveTaskContextArtifactIncludes(options);
 
       const manifest = await collectTaskContext({
         connection,
+        ctx,
         project,
         workItemId: options.workItemId,
         outputDir,
@@ -54,8 +56,8 @@ export function createTaskContextCollectCommand(
         includeRaw: options.includeRaw ?? true,
       });
 
-      console.log(
-        JSON.stringify(
+      process.stdout.write(
+        `${JSON.stringify(
           {
             outputDir: manifest.outputDir,
             manifestFile: 'manifest.json',
@@ -65,7 +67,7 @@ export function createTaskContextCollectCommand(
           },
           null,
           2,
-        ),
+        )}\n`,
       );
     });
 
@@ -84,10 +86,10 @@ export function resolveTaskContextArtifactIncludes(
 > {
   const hasArtifactIncludeFlags = Boolean(
     options.includeWiki ||
-      options.includePrs ||
-      options.includeCommits ||
-      options.includeComments ||
-      options.includeChecks,
+    options.includePrs ||
+    options.includeCommits ||
+    options.includeComments ||
+    options.includeChecks,
   );
   return {
     includeWiki: options.includeWiki ?? !hasArtifactIncludeFlags,

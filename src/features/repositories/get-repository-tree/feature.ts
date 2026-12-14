@@ -1,15 +1,15 @@
-import { WebApi } from 'azure-devops-node-api';
+import type { WebApi } from 'azure-devops-node-api';
 import {
   GitVersionType,
   VersionControlRecursionType,
   GitObjectType,
-} from 'azure-devops-node-api/interfaces/GitInterfaces';
-import { AzureDevOpsError } from '../../../shared/errors';
-import {
+} from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import type {
   GetRepositoryTreeOptions,
   RepositoryTreeItem,
   RepositoryTreeResponse,
-} from '../types';
+} from '../types.ts';
 
 /**
  * Get tree view of files/directories in a repository starting at an optional path
@@ -56,7 +56,7 @@ export async function getRepositoryTree(
     const treeItems: RepositoryTreeItem[] = [];
     const stats = { directories: 0, files: 0 };
 
-    for (const item of items) {
+    for (const item of items ?? []) {
       const path = item.path || '';
       if (path === rootPath || item.gitObjectType === GitObjectType.Bad) {
         continue;
@@ -76,8 +76,11 @@ export async function getRepositoryTree(
         isFolder,
         level,
       });
-      if (isFolder) stats.directories++;
-      else stats.files++;
+      if (isFolder) {
+        stats.directories++;
+      } else {
+        stats.files++;
+      }
     }
 
     return {

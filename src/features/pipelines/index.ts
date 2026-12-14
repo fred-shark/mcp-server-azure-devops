@@ -1,155 +1,269 @@
-// Re-export types
-export * from './types';
+export * from './types.ts';
+export { listPipelines } from './list-pipelines/feature.ts';
+export { ListPipelinesSchema } from './list-pipelines/schema.ts';
+export { getPipeline } from './get-pipeline/feature.ts';
+export { GetPipelineSchema } from './get-pipeline/schema.ts';
+export {
+  listPipelineRuns,
+  normalizeBranch,
+} from './list-pipeline-runs/feature.ts';
+export { ListPipelineRunsSchema } from './list-pipeline-runs/schema.ts';
+export { getPipelineRun } from './get-pipeline-run/feature.ts';
+export { GetPipelineRunSchema } from './get-pipeline-run/schema.ts';
+export {
+  downloadPipelineArtifact,
+  normalizeArtifactPath,
+  buildContainerPathCandidates,
+  selectZipEntry,
+} from './download-pipeline-artifact/feature.ts';
+export { DownloadPipelineArtifactSchema } from './download-pipeline-artifact/schema.ts';
+export { getPipelineTimeline } from './pipeline-timeline/feature.ts';
+export { GetPipelineTimelineSchema } from './pipeline-timeline/schema.ts';
+export { getPipelineLog } from './get-pipeline-log/feature.ts';
+export { GetPipelineLogSchema } from './get-pipeline-log/schema.ts';
+export { triggerPipeline } from './trigger-pipeline/feature.ts';
+export { TriggerPipelineSchema } from './trigger-pipeline/schema.ts';
+export { getBuildTestResults } from './get-build-test-results/feature.ts';
+export { GetBuildTestResultsSchema } from './get-build-test-results/schema.ts';
+export { retryPipelineStage } from './retry-pipeline-stage/feature.ts';
+export { RetryPipelineStageSchema } from './retry-pipeline-stage/schema.ts';
+export * from './run-reference.ts';
 
-// Re-export features
-export * from './list-pipelines';
-export * from './get-pipeline';
-export * from './list-pipeline-runs';
-export * from './get-pipeline-run';
-export * from './download-pipeline-artifact';
-export * from './pipeline-timeline';
-export * from './get-pipeline-log';
-export * from './trigger-pipeline';
-
-// Export tool definitions
-export * from './tool-definitions';
-
-import { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
-import { WebApi } from 'azure-devops-node-api';
+import type { WebApi } from 'azure-devops-node-api';
+import { AzureDevOpsValidationError } from '../../shared/errors/index.ts';
+import { defineTool } from '../../shared/registry/tool-registry.ts';
+import type { FeatureModule } from '../../shared/registry/tool-registry.ts';
+import type { ToolContext } from '../../shared/session/azure-devops-session.ts';
+import { ListPipelinesSchema } from './list-pipelines/schema.ts';
+import { GetPipelineSchema } from './get-pipeline/schema.ts';
+import { ListPipelineRunsSchema } from './list-pipeline-runs/schema.ts';
+import { GetPipelineRunSchema } from './get-pipeline-run/schema.ts';
+import { DownloadPipelineArtifactSchema } from './download-pipeline-artifact/schema.ts';
+import { GetPipelineTimelineSchema } from './pipeline-timeline/schema.ts';
+import { GetPipelineLogSchema } from './get-pipeline-log/schema.ts';
+import { TriggerPipelineSchema } from './trigger-pipeline/schema.ts';
+import { GetBuildTestResultsSchema } from './get-build-test-results/schema.ts';
+import { RetryPipelineStageSchema } from './retry-pipeline-stage/schema.ts';
+import { listPipelines } from './list-pipelines/feature.ts';
+import { getPipeline } from './get-pipeline/feature.ts';
+import { listPipelineRuns } from './list-pipeline-runs/feature.ts';
+import { getPipelineRun } from './get-pipeline-run/feature.ts';
+import { downloadPipelineArtifact } from './download-pipeline-artifact/feature.ts';
+import { getPipelineTimeline } from './pipeline-timeline/feature.ts';
+import { getPipelineLog } from './get-pipeline-log/feature.ts';
+import { triggerPipeline } from './trigger-pipeline/feature.ts';
+import { getBuildTestResults } from './get-build-test-results/feature.ts';
+import { retryPipelineStage } from './retry-pipeline-stage/feature.ts';
+import type { RunReferenceInput } from './run-reference.ts';
 import {
-  RequestIdentifier,
-  RequestHandler,
-} from '../../shared/types/request-handler';
-import { ListPipelinesSchema } from './list-pipelines';
-import { GetPipelineSchema } from './get-pipeline';
-import { ListPipelineRunsSchema } from './list-pipeline-runs';
-import { GetPipelineRunSchema } from './get-pipeline-run';
-import { DownloadPipelineArtifactSchema } from './download-pipeline-artifact';
-import { GetPipelineTimelineSchema } from './pipeline-timeline';
-import { GetPipelineLogSchema } from './get-pipeline-log';
-import { TriggerPipelineSchema } from './trigger-pipeline';
-import { listPipelines } from './list-pipelines';
-import { getPipeline } from './get-pipeline';
-import { listPipelineRuns } from './list-pipeline-runs';
-import { getPipelineRun } from './get-pipeline-run';
-import { downloadPipelineArtifact } from './download-pipeline-artifact';
-import { getPipelineTimeline } from './pipeline-timeline';
-import { getPipelineLog } from './get-pipeline-log';
-import { triggerPipeline } from './trigger-pipeline';
-import { defaultProject } from '../../utils/environment';
+  resolvePipelineReference,
+  resolveRunReference,
+} from './run-reference.ts';
 
-/**
- * Checks if the request is for the pipelines feature
- */
-export const isPipelinesRequest: RequestIdentifier = (
-  request: CallToolRequest,
-): boolean => {
-  const toolName = request.params.name;
-  return [
-    'list_pipelines',
-    'get_pipeline',
-    'list_pipeline_runs',
-    'get_pipeline_run',
-    'download_pipeline_artifact',
-    'pipeline_timeline',
-    'get_pipeline_log',
-    'trigger_pipeline',
-  ].includes(toolName);
-};
-
-/**
- * Handles pipelines feature requests
- */
-export const handlePipelinesRequest: RequestHandler = async (
+async function withResolvedRun<
+  T extends RunReferenceInput & { projectId?: string },
+>(
+  ctx: ToolContext,
   connection: WebApi,
-  request: CallToolRequest,
-): Promise<{ content: Array<{ type: string; text: string }> }> => {
-  switch (request.params.name) {
-    case 'list_pipelines': {
-      const args = ListPipelinesSchema.parse(request.params.arguments);
-      const result = await listPipelines(connection, {
-        ...args,
-        projectId: args.projectId ?? defaultProject,
-      });
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    case 'get_pipeline': {
-      const args = GetPipelineSchema.parse(request.params.arguments);
-      const result = await getPipeline(connection, {
-        ...args,
-        projectId: args.projectId ?? defaultProject,
-      });
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    case 'list_pipeline_runs': {
-      const args = ListPipelineRunsSchema.parse(request.params.arguments);
-      const result = await listPipelineRuns(connection, {
-        ...args,
-        projectId: args.projectId ?? defaultProject,
-      });
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    case 'get_pipeline_run': {
-      const args = GetPipelineRunSchema.parse(request.params.arguments);
-      const result = await getPipelineRun(connection, {
-        ...args,
-        projectId: args.projectId ?? defaultProject,
-      });
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    case 'download_pipeline_artifact': {
-      const args = DownloadPipelineArtifactSchema.parse(
-        request.params.arguments,
-      );
-      const result = await downloadPipelineArtifact(connection, {
-        ...args,
-        projectId: args.projectId ?? defaultProject,
-      });
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    case 'pipeline_timeline': {
-      const args = GetPipelineTimelineSchema.parse(request.params.arguments);
-      const result = await getPipelineTimeline(connection, {
-        ...args,
-        projectId: args.projectId ?? defaultProject,
-      });
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    case 'get_pipeline_log': {
-      const args = GetPipelineLogSchema.parse(request.params.arguments);
-      const result = await getPipelineLog(connection, {
-        ...args,
-        projectId: args.projectId ?? defaultProject,
-      });
-      const text =
-        typeof result === 'string' ? result : JSON.stringify(result, null, 2);
-      return {
-        content: [{ type: 'text', text }],
-      };
-    }
-    case 'trigger_pipeline': {
-      const args = TriggerPipelineSchema.parse(request.params.arguments);
-      const result = await triggerPipeline(connection, {
-        ...args,
-        projectId: args.projectId ?? defaultProject,
-      });
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-      };
-    }
-    default:
-      throw new Error(`Unknown pipelines tool: ${request.params.name}`);
+  args: T,
+): Promise<
+  Omit<T, 'pipelineName' | 'buildNumber'> & {
+    projectId: string;
+    runId: number;
+    pipelineId?: number;
   }
+> {
+  const {
+    pipelineName: _pipelineName,
+    buildNumber: _buildNumber,
+    ...rest
+  } = args;
+  const projectId = ctx.resolveProjectId(args.projectId);
+  const resolved = await resolveRunReference(connection, projectId, args);
+  return {
+    ...rest,
+    projectId,
+    runId: resolved.runId,
+    pipelineId: resolved.pipelineId,
+  };
+}
+
+async function withResolvedPipeline<
+  T extends Pick<RunReferenceInput, 'pipelineId' | 'pipelineName'> & {
+    projectId?: string;
+  },
+>(
+  ctx: ToolContext,
+  connection: WebApi,
+  args: T,
+): Promise<
+  Omit<T, 'pipelineName'> & { projectId: string; pipelineId: number }
+> {
+  const { pipelineName: _pipelineName, ...rest } = args;
+  const projectId = ctx.resolveProjectId(args.projectId);
+  const pipelineId = await resolvePipelineReference(
+    connection,
+    projectId,
+    args,
+  );
+  if (typeof pipelineId !== 'number') {
+    throw new AzureDevOpsValidationError(
+      'Either pipelineId or pipelineName is required',
+    );
+  }
+  return { ...rest, projectId, pipelineId };
+}
+
+export const pipelinesFeature: FeatureModule = {
+  toolset: 'pipelines',
+  tools: [
+    defineTool({
+      name: 'list_pipelines',
+      description: 'List pipelines in a project',
+      schema: ListPipelinesSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi();
+        return await listPipelines(connection, {
+          ...args,
+          projectId: ctx.resolveProjectId(args.projectId),
+        });
+      },
+    }),
+    defineTool({
+      name: 'get_pipeline',
+      description:
+        'Get details of a specific pipeline, identified by pipelineId or pipelineName',
+      schema: GetPipelineSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi();
+        return await getPipeline(
+          connection,
+          await withResolvedPipeline(ctx, connection, args),
+        );
+      },
+    }),
+    defineTool({
+      name: 'list_pipeline_runs',
+      description:
+        'List recent runs for a pipeline, identified by pipelineId or pipelineName',
+      schema: ListPipelineRunsSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi();
+        return await listPipelineRuns(
+          connection,
+          await withResolvedPipeline(ctx, connection, args),
+          ctx,
+        );
+      },
+    }),
+    defineTool({
+      name: 'get_pipeline_run',
+      description:
+        'Get details for a specific pipeline run. The run can be identified by runId or by pipelineName (or pipelineId) plus buildNumber.',
+      schema: GetPipelineRunSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi();
+        return await getPipelineRun(
+          connection,
+          await withResolvedRun(ctx, connection, args),
+          ctx,
+        );
+      },
+    }),
+    defineTool({
+      name: 'download_pipeline_artifact',
+      description:
+        'Download a file from a pipeline run artifact and return its textual content. The run can be identified by runId or by pipelineName (or pipelineId) plus buildNumber.',
+      schema: DownloadPipelineArtifactSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi();
+        return await downloadPipelineArtifact(
+          connection,
+          await withResolvedRun(ctx, connection, args),
+          ctx,
+        );
+      },
+    }),
+    defineTool({
+      name: 'pipeline_timeline',
+      description:
+        'Retrieve the timeline of stages and jobs for a pipeline run. Filter by state and result to reduce response size. Identify the run by runId or by pipelineName (or pipelineId) plus buildNumber.',
+      schema: GetPipelineTimelineSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi();
+        return await getPipelineTimeline(
+          connection,
+          await withResolvedRun(ctx, connection, args),
+          ctx,
+        );
+      },
+    }),
+    defineTool({
+      name: 'get_pipeline_log',
+      description:
+        'Retrieve a specific pipeline log using the timeline log identifier. The run can be identified by runId or by pipelineName (or pipelineId) plus buildNumber.',
+      schema: GetPipelineLogSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi();
+        return await getPipelineLog(
+          connection,
+          await withResolvedRun(ctx, connection, args),
+          ctx,
+        );
+      },
+    }),
+    defineTool({
+      name: 'trigger_pipeline',
+      description:
+        'Trigger a pipeline run. The pipeline can be identified by pipelineId or pipelineName.',
+      schema: TriggerPipelineSchema,
+      readOnly: false,
+      destructive: true,
+      idempotent: false,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi();
+        return await triggerPipeline(
+          connection,
+          await withResolvedPipeline(ctx, connection, args),
+        );
+      },
+    }),
+    defineTool({
+      name: 'get_build_test_results',
+      description:
+        'Retrieve test run summaries and test results (defaulting to failed/aborted/timeout/error tests with error messages and stack traces) for a pipeline run. The run can be identified by runId or by pipelineName (or pipelineId) plus buildNumber.',
+      schema: GetBuildTestResultsSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi();
+        return await getBuildTestResults(
+          connection,
+          await withResolvedRun(ctx, connection, args),
+        );
+      },
+    }),
+    defineTool({
+      name: 'retry_pipeline_stage',
+      description:
+        'Retry, cancel, or run a specific stage in a pipeline run. Requires Azure DevOps Server 2020+ or Azure DevOps Services. The run can be identified by runId or by pipelineName (or pipelineId) plus buildNumber.',
+      schema: RetryPipelineStageSchema,
+      readOnly: false,
+      destructive: true,
+      idempotent: false,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi();
+        return await retryPipelineStage(
+          connection,
+          await withResolvedRun(ctx, connection, args),
+        );
+      },
+    }),
+  ],
 };

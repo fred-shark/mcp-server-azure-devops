@@ -1,124 +1,170 @@
-import { listWorkItems } from './feature';
+import assert from 'node:assert/strict';
+import { describe, mock, test } from 'node:test';
+import type { WebApi } from 'azure-devops-node-api';
+import { listWorkItems } from './feature.ts';
 import {
   AzureDevOpsError,
   AzureDevOpsAuthenticationError,
   AzureDevOpsResourceNotFoundError,
-} from '../../../shared/errors';
+} from '../../../shared/errors/index.ts';
 
-// Unit tests should only focus on isolated logic
-describe('listWorkItems unit', () => {
-  test('should return empty array when no work items are found', async () => {
-    // Arrange
-    const mockConnection: any = {
-      getWorkItemTrackingApi: jest.fn().mockImplementation(() => ({
-        queryByWiql: jest.fn().mockResolvedValue({
-          workItems: [], // No work items returned
+void describe('listWorkItems unit', () => {
+  void test('returns empty array without calling getWorkItems when WIQL matches nothing', async () => {
+    const getWorkItems = mock.fn();
+    const mockConnection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          queryByWiql: mock.fn(() => Promise.resolve({ workItems: [] })),
+          getWorkItems,
         }),
-        getWorkItems: jest.fn().mockResolvedValue([]),
-      })),
-    };
+      ),
+    } as unknown as WebApi;
 
-    // Act
     const result = await listWorkItems(mockConnection, {
       projectId: 'test-project',
     });
 
-    // Assert
-    expect(result).toEqual([]);
+    assert.deepStrictEqual(result, []);
+    assert.strictEqual(getWorkItems.mock.callCount(), 0);
   });
 
-  test('should properly handle pagination options', async () => {
-    // Arrange
-    const mockWorkItemRefs = [{ id: 1 }, { id: 2 }, { id: 3 }];
-
-    const mockWorkItems = [
-      { id: 1, fields: { 'System.Title': 'Item 1' } },
-      { id: 2, fields: { 'System.Title': 'Item 2' } },
-      { id: 3, fields: { 'System.Title': 'Item 3' } },
+  void test('applies skip and top pagination to the IDs requested from getWorkItems', async () => {
+    const mockWorkItemRefs = [
+      { id: 1 },
+      { id: 2 },
+      { id: 3 },
+      { id: 4 },
+      { id: 5 },
     ];
+    const getWorkItems = mock.fn((ids: number[]) =>
+      Promise.resolve(
+        ids.map((id) => ({ id, fields: { 'System.Title': `Item ${id}` } })),
+      ),
+    );
 
-    const mockConnection: any = {
-      getWorkItemTrackingApi: jest.fn().mockImplementation(() => ({
-        queryByWiql: jest.fn().mockResolvedValue({
-          workItems: mockWorkItemRefs,
+    const mockConnection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          queryByWiql: mock.fn(() =>
+            Promise.resolve({ workItems: mockWorkItemRefs }),
+          ),
+          getWorkItems,
         }),
-        getWorkItems: jest.fn().mockResolvedValue(mockWorkItems),
-      })),
-    };
+      ),
+    } as unknown as WebApi;
 
-    // Act - test skip and top pagination
     const result = await listWorkItems(mockConnection, {
       projectId: 'test-project',
-      skip: 2, // Skip first 2 items
-      top: 2, // Take only 2 items after skipping
+      skip: 2,
+      top: 2,
     });
 
-    // Assert - The function first skips 2 items, then applies pagination to the IDs for the getWorkItems call,
-    // but the getWorkItems mock returns all items regardless of the IDs passed, so we actually get
-    // all 3 items in the result.
-    // To fix this, we'll update the expected result to match the actual implementation
-    expect(result).toEqual([
-      { id: 1, fields: { 'System.Title': 'Item 1' } },
-      { id: 2, fields: { 'System.Title': 'Item 2' } },
+    assert.strictEqual(getWorkItems.mock.callCount(), 1);
+    assert.deepStrictEqual(getWorkItems.mock.calls[0]?.arguments[0], [3, 4]);
+    assert.deepStrictEqual(result, [
       { id: 3, fields: { 'System.Title': 'Item 3' } },
+      { id: 4, fields: { 'System.Title': 'Item 4' } },
     ]);
   });
 
-  test('should propagate authentication errors', async () => {
-    // Arrange
-    const mockConnection: any = {
-      getWorkItemTrackingApi: jest.fn().mockImplementation(() => ({
-        queryByWiql: jest.fn().mockImplementation(() => {
-          throw new Error('Authentication failed: Invalid credentials');
-        }),
-      })),
-    };
-
-    // Act & Assert
-    await expect(
-      listWorkItems(mockConnection, { projectId: 'test-project' }),
-    ).rejects.toThrow(AzureDevOpsAuthenticationError);
-
-    await expect(
-      listWorkItems(mockConnection, { projectId: 'test-project' }),
-    ).rejects.toThrow(
-      'Failed to authenticate: Authentication failed: Invalid credentials',
+  void test('chunks getWorkItems requests into batches of at most 200 IDs', async () => {
+    const mockWorkItemRefs = Array.from({ length: 450 }, (_, i) => ({
+      id: i + 1,
+    }));
+    const getWorkItems = mock.fn((ids: number[]) =>
+      Promise.resolve(
+        ids.map((id) => ({ id, fields: { 'System.Title': `Item ${id}` } })),
+      ),
     );
+
+    const mockConnection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          queryByWiql: mock.fn(() =>
+            Promise.resolve({ workItems: mockWorkItemRefs }),
+          ),
+          getWorkItems,
+        }),
+      ),
+    } as unknown as WebApi;
+
+    const result = await listWorkItems(mockConnection, {
+      projectId: 'test-project',
+      top: 450,
+    });
+
+    assert.strictEqual(getWorkItems.mock.callCount(), 3);
+    assert.strictEqual(getWorkItems.mock.calls[0]?.arguments[0].length, 200);
+    assert.strictEqual(getWorkItems.mock.calls[1]?.arguments[0].length, 200);
+    assert.strictEqual(getWorkItems.mock.calls[2]?.arguments[0].length, 50);
+    assert.strictEqual(result.length, 450);
+    assert.strictEqual(result[0].id, 1);
+    assert.strictEqual(result[449].id, 450);
   });
 
-  test('should propagate resource not found errors', async () => {
-    // Arrange
-    const mockConnection: any = {
-      getWorkItemTrackingApi: jest.fn().mockImplementation(() => ({
-        queryByWiql: jest.fn().mockImplementation(() => {
-          throw new Error('Project does not exist');
+  void test('merges and deduplicates requested fields with default fields', async () => {
+    const getWorkItems = mock.fn((..._args: unknown[]) =>
+      Promise.resolve([{ id: 1, fields: { 'System.Title': 'Item 1' } }]),
+    );
+    const mockConnection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          queryByWiql: mock.fn(() =>
+            Promise.resolve({ workItems: [{ id: 1 }] }),
+          ),
+          getWorkItems,
         }),
-      })),
-    };
+      ),
+    } as unknown as WebApi;
 
-    // Act & Assert
-    await expect(
-      listWorkItems(mockConnection, { projectId: 'non-existent-project' }),
-    ).rejects.toThrow(AzureDevOpsResourceNotFoundError);
+    await listWorkItems(mockConnection, {
+      projectId: 'test-project',
+      fields: ['System.Title', 'Microsoft.VSTS.Scheduling.StoryPoints'],
+    });
+
+    assert.strictEqual(getWorkItems.mock.callCount(), 1);
+    assert.deepStrictEqual(getWorkItems.mock.calls[0]?.arguments[1], [
+      'System.Id',
+      'System.Title',
+      'System.State',
+      'System.AssignedTo',
+      'Microsoft.VSTS.Scheduling.StoryPoints',
+    ]);
   });
 
-  test('should wrap generic errors with AzureDevOpsError', async () => {
-    // Arrange
-    const mockConnection: any = {
-      getWorkItemTrackingApi: jest.fn().mockImplementation(() => ({
-        queryByWiql: jest.fn().mockImplementation(() => {
-          throw new Error('Unexpected error');
+  void test('maps authentication, not-found, and generic errors to typed AzureDevOpsError subclasses', async () => {
+    const makeFailingConn = (message: string) =>
+      ({
+        getWorkItemTrackingApi: mock.fn(() =>
+          Promise.resolve({
+            queryByWiql: mock.fn(() => Promise.reject(new Error(message))),
+          }),
+        ),
+      }) as unknown as WebApi;
+
+    await assert.rejects(
+      () =>
+        listWorkItems(
+          makeFailingConn('Authentication failed: Invalid credentials'),
+          {
+            projectId: 'p',
+          },
+        ),
+      AzureDevOpsAuthenticationError,
+    );
+
+    await assert.rejects(
+      () =>
+        listWorkItems(makeFailingConn('Project does not exist'), {
+          projectId: 'p',
         }),
-      })),
-    };
+      AzureDevOpsResourceNotFoundError,
+    );
 
-    // Act & Assert
-    await expect(
-      listWorkItems(mockConnection, { projectId: 'test-project' }),
-    ).rejects.toThrow(AzureDevOpsError);
-
-    await expect(
-      listWorkItems(mockConnection, { projectId: 'test-project' }),
-    ).rejects.toThrow('Failed to list work items: Unexpected error');
+    await assert.rejects(
+      () =>
+        listWorkItems(makeFailingConn('Unexpected error'), { projectId: 'p' }),
+      AzureDevOpsError,
+    );
   });
 });

@@ -1,14 +1,14 @@
-import { GitPullRequest } from 'azure-devops-node-api/interfaces/GitInterfaces';
-import { WebApi } from 'azure-devops-node-api';
-import {
-  WorkItemRelation,
-  WorkItemExpand,
-} from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces';
-import { AzureDevOpsClient } from '../../../shared/auth/client-factory';
-import { AzureDevOpsError } from '../../../shared/errors';
-import { UpdatePullRequestOptions } from '../types';
-import { AuthenticationMethod } from '../../../shared/auth/auth-factory';
-import { pullRequestStatusMapper } from '../../../shared/enums';
+import type { GitPullRequest } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import type { WebApi } from 'azure-devops-node-api';
+import type { WorkItemRelation } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
+import { WorkItemExpand } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
+import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import { logError } from '../../../shared/logging.ts';
+import { createSessionFromEnv } from '../../../shared/session/azure-devops-session.ts';
+import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
+import { resolveIdentityId } from '../../../shared/session/identity-resolver.ts';
+import type { UpdatePullRequestOptions } from '../types.ts';
+import { pullRequestStatusMapper } from '../../../shared/enums/index.ts';
 
 function normalizeTags(tags?: string[]): string[] {
   if (!tags) {
@@ -40,10 +40,13 @@ function normalizeTags(tags?: string[]): string[] {
  * Updates an existing pull request in Azure DevOps with the specified changes.
  *
  * @param options - The options for updating the pull request
+ * @param providedConnection - Optional reusable WebApi connection (preferred)
  * @returns The updated pull request
  */
 export const updatePullRequest = async (
   options: UpdatePullRequestOptions,
+  providedConnection?: WebApi,
+  ctx?: ToolContext,
 ): Promise<GitPullRequest> => {
   const {
     projectId,
@@ -63,14 +66,8 @@ export const updatePullRequest = async (
   } = options;
 
   try {
-    // Get connection to Azure DevOps
-    const client = new AzureDevOpsClient({
-      method:
-        (process.env.AZURE_DEVOPS_AUTH_METHOD as AuthenticationMethod) ?? 'pat',
-      organizationUrl: process.env.AZURE_DEVOPS_ORG_URL ?? '',
-      personalAccessToken: process.env.AZURE_DEVOPS_PAT,
-    });
-    const connection = await client.getWebApiClient();
+    const connection =
+      providedConnection ?? (await createSessionFromEnv().getWebApi());
 
     // Get the Git API client
     const gitApi = await connection.getGitApi();
@@ -129,6 +126,11 @@ export const updatePullRequest = async (
       pullRequestId,
       projectId,
     );
+    if (!updatedPullRequest) {
+      throw new AzureDevOpsError(
+        `Pull request ${pullRequestId} update returned an empty response in repository ${repositoryId}`,
+      );
+    }
 
     // Handle work items separately if needed
     const addIds = addWorkItemIds ?? [];
@@ -151,6 +153,8 @@ export const updatePullRequest = async (
     if (addReviewerIds.length > 0 || removeReviewerIds.length > 0) {
       await handleReviewers({
         connection,
+        ctx,
+        organizationId: options.organizationId,
         pullRequestId,
         repositoryId,
         projectId,
@@ -220,7 +224,7 @@ export const updatePullRequest = async (
             error &&
             typeof error === 'object' &&
             'statusCode' in error &&
-            (error as { statusCode?: number }).statusCode === 404
+            error.statusCode === 404
           ) {
             continue;
           }
@@ -271,10 +275,13 @@ async function handleWorkItems(
   } = options;
 
   try {
-    // For each work item to add, create a link
-    if (workItemIdsToAdd.length > 0) {
-      const workItemTrackingApi = await connection.getWorkItemTrackingApi();
+    const workItemTrackingApi =
+      workItemIdsToAdd.length > 0 || workItemIdsToRemove.length > 0
+        ? await connection.getWorkItemTrackingApi()
+        : undefined;
 
+    // For each work item to add, create a link
+    if (workItemTrackingApi && workItemIdsToAdd.length > 0) {
       for (const workItemId of workItemIdsToAdd) {
         // Add the relationship between the work item and pull request
         await workItemTrackingApi.updateWorkItem(
@@ -301,9 +308,7 @@ async function handleWorkItems(
     }
 
     // For each work item to remove, remove the link
-    if (workItemIdsToRemove.length > 0) {
-      const workItemTrackingApi = await connection.getWorkItemTrackingApi();
-
+    if (workItemTrackingApi && workItemIdsToRemove.length > 0) {
       for (const workItemId of workItemIdsToRemove) {
         try {
           // First, get the work item with relations expanded
@@ -314,7 +319,7 @@ async function handleWorkItems(
             WorkItemExpand.Relations,
           );
 
-          if (workItem.relations) {
+          if (workItem?.relations) {
             // Find the relationship to the pull request using the artifactId
             const prRelationIndex = workItem.relations.findIndex(
               (rel: WorkItemRelation) =>
@@ -339,7 +344,7 @@ async function handleWorkItems(
             }
           }
         } catch (error) {
-          console.log(
+          logError(
             `Error removing work item ${workItemId} from pull request ${pullRequestId}: ${
               error instanceof Error ? error.message : String(error)
             }`,
@@ -359,6 +364,8 @@ async function handleWorkItems(
  */
 interface ReviewerHandlingOptions {
   connection: WebApi;
+  ctx?: ToolContext;
+  organizationId?: string;
   pullRequestId: number;
   repositoryId: string;
   projectId?: string;
@@ -371,6 +378,8 @@ async function handleReviewers(
 ): Promise<void> {
   const {
     connection,
+    ctx,
+    organizationId,
     pullRequestId,
     repositoryId,
     projectId,
@@ -380,24 +389,31 @@ async function handleReviewers(
 
   try {
     const gitApi = await connection.getGitApi();
+    const resolveReviewer = async (reviewer: string): Promise<string> => {
+      if (!ctx) {
+        return reviewer;
+      }
+      const identity = await resolveIdentityId(ctx, reviewer, organizationId);
+      return identity.id;
+    };
 
     // Add reviewers
     if (reviewersToAdd.length > 0) {
       for (const reviewer of reviewersToAdd) {
         try {
-          // Create a reviewer object with the identifier
+          const resolvedId = await resolveReviewer(reviewer);
           await gitApi.createPullRequestReviewer(
             {
-              id: reviewer, // This can be email or ID
+              id: resolvedId,
               isRequired: false,
             },
             repositoryId,
             pullRequestId,
-            reviewer,
+            resolvedId,
             projectId,
           );
         } catch (error) {
-          console.log(
+          logError(
             `Error adding reviewer ${reviewer} to pull request ${pullRequestId}: ${
               error instanceof Error ? error.message : String(error)
             }`,
@@ -410,14 +426,15 @@ async function handleReviewers(
     if (reviewersToRemove.length > 0) {
       for (const reviewer of reviewersToRemove) {
         try {
+          const resolvedId = await resolveReviewer(reviewer);
           await gitApi.deletePullRequestReviewer(
             repositoryId,
             pullRequestId,
-            reviewer,
+            resolvedId,
             projectId,
           );
         } catch (error) {
-          console.log(
+          logError(
             `Error removing reviewer ${reviewer} from pull request ${pullRequestId}: ${
               error instanceof Error ? error.message : String(error)
             }`,

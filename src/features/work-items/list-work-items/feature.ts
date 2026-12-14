@@ -1,26 +1,29 @@
-import { WebApi } from 'azure-devops-node-api';
-import { TeamContext } from 'azure-devops-node-api/interfaces/CoreInterfaces';
-import {
+import type { WebApi } from 'azure-devops-node-api';
+import type { TeamContext } from 'azure-devops-node-api/interfaces/CoreInterfaces.js';
+import type {
   WorkItem,
   WorkItemReference,
-} from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces';
+} from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
 import {
   AzureDevOpsError,
   AzureDevOpsAuthenticationError,
   AzureDevOpsResourceNotFoundError,
-} from '../../../shared/errors';
-import { ListWorkItemsOptions, WorkItem as WorkItemType } from '../types';
+} from '../../../shared/errors/index.ts';
+import type {
+  ListWorkItemsOptions,
+  WorkItem as WorkItemType,
+} from '../types.ts';
+
+function escapeWiqlString(value: string): string {
+  return value.replace(/'/g, "''");
+}
 
 /**
- * Constructs the default WIQL query for listing work items
+ * Constructs the default WIQL query for listing work items.
+ * Team scoping is passed via `TeamContext`, not a WIQL `[System.TeamId]` field (which does not exist).
  */
-function constructDefaultWiql(projectId: string, teamId?: string): string {
-  let query = `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = '${projectId}'`;
-  if (teamId) {
-    query += ` AND [System.TeamId] = '${teamId}'`;
-  }
-  query += ' ORDER BY [System.Id]';
-  return query;
+function constructDefaultWiql(projectId: string): string {
+  return `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = '${escapeWiqlString(projectId)}' ORDER BY [System.Id]`;
 }
 
 /**
@@ -46,15 +49,15 @@ export async function listWorkItems(
         team: teamId,
       };
       const queryResult = await witApi.queryById(queryId, teamContext);
-      workItemRefs = queryResult.workItems || [];
+      workItemRefs = queryResult?.workItems || [];
     } else {
-      const query = wiql || constructDefaultWiql(projectId, teamId);
+      const query = wiql || constructDefaultWiql(projectId);
       const teamContext: TeamContext = {
         project: projectId,
         team: teamId,
       };
       const queryResult = await witApi.queryByWiql({ query }, teamContext);
-      workItemRefs = queryResult.workItems || [];
+      workItemRefs = queryResult?.workItems || [];
     }
 
     // Apply pagination in memory
@@ -74,24 +77,41 @@ export async function listWorkItems(
       return [];
     }
 
-    const fields = [
+    const defaultFields = [
       'System.Id',
       'System.Title',
       'System.State',
       'System.AssignedTo',
     ];
-    const workItems = await witApi.getWorkItems(
-      workItemIds,
-      fields,
-      undefined,
-      undefined,
-    );
+    const fields = options.fields
+      ? [...new Set([...defaultFields, ...options.fields])]
+      : defaultFields;
 
-    if (!workItems) {
-      return [];
+    // Azure DevOps getWorkItems accepts at most 200 IDs per request
+    const MAX_BATCH_SIZE = 200;
+    const allWorkItems: WorkItem[] = [];
+    for (
+      let offset = 0;
+      offset < workItemIds.length;
+      offset += MAX_BATCH_SIZE
+    ) {
+      const batch = workItemIds.slice(offset, offset + MAX_BATCH_SIZE);
+      const workItems = await witApi.getWorkItems(
+        batch,
+        fields,
+        undefined,
+        undefined,
+      );
+      if (workItems) {
+        for (const wi of workItems) {
+          if (wi !== undefined) {
+            allWorkItems.push(wi);
+          }
+        }
+      }
     }
 
-    return workItems.filter((wi): wi is WorkItem => wi !== undefined);
+    return allWorkItems;
   } catch (error) {
     if (error instanceof AzureDevOpsError) {
       throw error;

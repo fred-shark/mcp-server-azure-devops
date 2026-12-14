@@ -1,6 +1,6 @@
-import { WebApi } from 'azure-devops-node-api';
-import { AzureDevOpsError } from '../../../shared/errors';
-import { CreateWorkItemOptions, WorkItem } from '../types';
+import type { WebApi } from 'azure-devops-node-api';
+import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import type { CreateWorkItemOptions, WorkItem } from '../types.ts';
 
 /**
  * Create a work item
@@ -40,6 +40,14 @@ export async function createWorkItem(
         op: 'add',
         path: '/fields/System.Description',
         value: options.description,
+      });
+    }
+
+    if (options.descriptionFormat === 'markdown') {
+      document.push({
+        op: 'add',
+        path: '/multilineFieldsFormat/System.Description',
+        value: 'Markdown',
       });
     }
 
@@ -84,6 +92,15 @@ export async function createWorkItem(
           rel: 'System.LinkTypes.Hierarchy-Reverse',
           url: `${connection.serverUrl}/_apis/wit/workItems/${options.parentId}`,
         },
+      });
+    }
+
+    // Add tags logic
+    if (options.tags && options.tags.length > 0) {
+      document.push({
+        op: 'add',
+        path: '/fields/System.Tags',
+        value: options.tags.join('; '),
       });
     }
 

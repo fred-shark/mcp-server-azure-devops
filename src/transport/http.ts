@@ -16,22 +16,27 @@ import type {
 } from '../shared/auth/index.ts';
 import { BoundedEventStore } from './bounded-event-store.ts';
 import {
+  buildOAuthResourceMetadataUrl,
   classifyHttpRoute,
   classifyStatefulMcpRequest,
   evaluateHealthEndpointResponse,
+  evaluateOAuthProtectedResourceResponse,
   evaluatePerRequestPat,
   evaluatePostBodySessionGuard,
+  formatBearerChallengeWithResourceMetadata,
   formatListenUrl,
   hashPat,
   isJsonContentType,
   parseJsonRpcRequestBody,
   resolveHttpTransportConfig,
+  resolveRequestOrigin,
   selectIdleSessionIds,
   verifySessionPatBinding,
 } from './http-policy.ts';
 import type {
   HttpJsonResponseSpec,
   HttpJsonRpcErrorSpec,
+  OAuthProtectedResourceConfig,
   StreamableHttpMode,
 } from './http-policy.ts';
 import {
@@ -40,6 +45,7 @@ import {
   MAX_WEBHOOK_BODY_BYTES,
   SlidingWindowRateLimiter,
   isLoopbackHost,
+  isTrustedProxyPeer,
   normalizeTrustedProxies,
   readBoundedBody,
   resolveClientRateLimitKey,
@@ -48,12 +54,14 @@ import {
   verifyHttpBearerAuth,
 } from './http-security.ts';
 
-export type { StreamableHttpMode };
+export type { OAuthProtectedResourceConfig, StreamableHttpMode };
 
 export interface HttpServerFactoryOverrides {
   personalAccessToken?: string;
   disabledTools: string[];
   sessionId?: string;
+  /** Whether MCP Tasks are supported for this server instance (false in stateless HTTP). */
+  supportsTasks?: boolean;
   /** Azure DevOps credential bound to the authenticated caller (entra-obo). */
   authProvider?: AuthProvider;
   /** The authenticated caller (entra-obo), for audit logging. */
@@ -115,6 +123,12 @@ export interface StreamableHttpTransportOptions {
   authenticateRequest?: (
     req: IncomingMessage,
   ) => Promise<EntraRequestAuthResult>;
+  /**
+   * RFC 9728 OAuth Protected Resource Metadata configuration (active when
+   * `entra-obo` authentication is enabled). Serves `GET /.well-known/oauth-protected-resource`
+   * and appends `resource_metadata` to 401 Bearer challenges.
+   */
+  oauthProtectedResource?: OAuthProtectedResourceConfig;
   /** Explicit unsafe opt-in allowing non-loopback binds without authToken (default: false). */
   allowUnauthenticated?: boolean;
   /** Maximum concurrent stateful MCP sessions (default: 100). */
@@ -280,6 +294,20 @@ export async function startStreamableHttpServer(
   let activeStatelessRequests = 0;
   let draining = false;
   let closePromise: Promise<void> | undefined;
+  let boundPort = config.port;
+
+  function resolvePublicOrigin(req: IncomingMessage): string {
+    return resolveRequestOrigin({
+      hostHeader: req.headers.host,
+      forwardedProtoHeader: req.headers['x-forwarded-proto'],
+      isFromTrustedProxy: isTrustedProxyPeer(
+        req.socket.remoteAddress,
+        trustedProxySet,
+      ),
+      fallbackHost: config.host,
+      fallbackPort: boundPort,
+    });
+  }
 
   async function finalizeSession(
     entry: StatefulSessionEntry,
@@ -503,6 +531,7 @@ export async function startStreamableHttpServer(
       const created = await options.createServer({
         personalAccessToken,
         disabledTools: [...HTTP_LOCKED_OUT_TOOLS],
+        supportsTasks: false,
         ...(caller
           ? { authProvider: caller.authProvider, user: caller.user }
           : {}),
@@ -658,6 +687,7 @@ export async function startStreamableHttpServer(
           personalAccessToken: incomingPat,
           disabledTools: [...HTTP_LOCKED_OUT_TOOLS],
           sessionId,
+          supportsTasks: true,
         });
 
         if (draining) {
@@ -878,14 +908,19 @@ export async function startStreamableHttpServer(
             `MCP auth failure: client key=${clientKey} peer=${req.socket.remoteAddress ?? 'unknown'}`,
           );
         }
+        const wwwAuthenticate =
+          config.oauthProtectedResource && authResult.status === 401
+            ? formatBearerChallengeWithResourceMetadata(
+                authResult.wwwAuthenticate,
+                buildOAuthResourceMetadataUrl(resolvePublicOrigin(req)),
+              )
+            : authResult.wwwAuthenticate;
         sendJsonRpcError(
           res,
           authResult.status,
           -32000,
           authResult.reason,
-          authResult.wwwAuthenticate
-            ? { 'WWW-Authenticate': authResult.wwwAuthenticate }
-            : undefined,
+          wwwAuthenticate ? { 'WWW-Authenticate': wwwAuthenticate } : undefined,
         );
         return;
       }
@@ -988,6 +1023,26 @@ export async function startStreamableHttpServer(
       return;
     }
 
+    if (route.kind === 'oauth-protected-resource') {
+      if (!config.oauthProtectedResource) {
+        sendJson(res, 404, { error: 'Not Found' });
+        return;
+      }
+      if (!guardHealthEndpoint(req, res)) {
+        return;
+      }
+      sendJsonSpec(
+        res,
+        evaluateOAuthProtectedResourceResponse(
+          route.method,
+          resolvePublicOrigin(req),
+          config.httpPath,
+          config.oauthProtectedResource,
+        ),
+      );
+      return;
+    }
+
     if (route.kind === 'webhook') {
       await handleWebhookRoute(req, res);
       return;
@@ -1030,7 +1085,7 @@ export async function startStreamableHttpServer(
   });
 
   const address = httpServer.address();
-  const boundPort =
+  boundPort =
     address && typeof address === 'object' ? address.port : config.port;
   const url = formatListenUrl(config.host, boundPort, config.httpPath);
 

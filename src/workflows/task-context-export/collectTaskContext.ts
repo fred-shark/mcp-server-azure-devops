@@ -60,7 +60,11 @@ import type {
  * via `overrideTaskContextServices`.
  */
 export interface TaskContextServices {
-  getWorkItem: typeof getWorkItemFeature;
+  getWorkItem: (
+    connection: WebApi,
+    workItemId: number,
+    expand?: string,
+  ) => Promise<WorkItem>;
   getPullRequest: typeof getPullRequestFeature;
   getPullRequestChanges: typeof getPullRequestChangesFeature;
   getPullRequestChecks: typeof getPullRequestChecksFeature;
@@ -70,7 +74,18 @@ export interface TaskContextServices {
 }
 
 const defaultTaskContextServices: TaskContextServices = {
-  getWorkItem: getWorkItemFeature,
+  // The evidence pack keeps every field, so skip the form-based field
+  // projection that `get_work_item` applies by default.
+  getWorkItem: async (connection, workItemId, expand) => {
+    const {
+      hiddenFieldCount: _hiddenFieldCount,
+      hiddenFieldNames: _hiddenFieldNames,
+      ...workItem
+    } = await getWorkItemFeature(connection, workItemId, expand, {
+      includeHiddenFields: true,
+    });
+    return workItem;
+  },
   getPullRequest: getPullRequestFeature,
   getPullRequestChanges: getPullRequestChangesFeature,
   getPullRequestChecks: getPullRequestChecksFeature,

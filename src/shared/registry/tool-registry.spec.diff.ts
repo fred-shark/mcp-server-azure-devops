@@ -5,6 +5,7 @@ import {
   ListToolsRequestSchema,
   ListToolsResultSchema,
 } from '@modelcontextprotocol/sdk/types.js';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
 import {
   createAzureDevOpsServer,
   getFeatureModules,
@@ -16,7 +17,10 @@ import {
   defineTool,
   formatToolResult,
   formatToolTitle,
+  jsonToolResult,
+  textToolResult,
 } from './tool-registry.ts';
+import { toJsonSchema, toOutputJsonSchema } from '../utils/to-json-schema.ts';
 
 const EXPECTED_ANNOTATION_KEYS = [
   'destructiveHint',
@@ -27,7 +31,7 @@ const EXPECTED_ANNOTATION_KEYS = [
 ];
 
 void describe('tool-registry contract differential tests: Zod definitions vs MCP ListTools JSON Schema', () => {
-  void it('validates all 77 tools against MCP ListToolsResultSchema with full annotations, invariants, and zero leaked internals', async () => {
+  void it('validates all 105 tools against MCP ListToolsResultSchema with full annotations, invariants, and zero leaked internals', async () => {
     const server = createAzureDevOpsServer({
       organizationUrl: 'https://dev.azure.com/contract-org',
       authMethod: AuthenticationMethod.PersonalAccessToken,
@@ -52,7 +56,7 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
 
     // 1. Validate against official MCP SDK ListToolsResultSchema
     const mcpResult = ListToolsResultSchema.parse(rawResult);
-    assert.strictEqual(mcpResult.tools.length, 77);
+    assert.strictEqual(mcpResult.tools.length, 105);
 
     // 2. Build independent catalog from feature modules
     const modules = getFeatureModules();
@@ -65,17 +69,18 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
     const registeredList = TOOLSET_NAMES.flatMap(
       (ts) => registeredRegistry[ts],
     );
-    assert.strictEqual(registeredList.length, 77);
+    assert.strictEqual(registeredList.length, 105);
 
     // 3. No duplicate tool names across all toolsets
     const names = registeredList.map((t) => t.name);
-    assert.strictEqual(new Set(names).size, 77);
+    assert.strictEqual(new Set(names).size, 105);
     assert.deepStrictEqual(
       mcpResult.tools.map((t) => t.name),
       names,
     );
 
     // 4. Differentially verify every single tool's emitted MCP schema and ToolAnnotations
+    const ajvValidator = new AjvJsonSchemaValidator();
     const SENTINEL_DEFAULTS = new Set([
       'no default project',
       'unknown-organization',
@@ -85,6 +90,22 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
       const registered = registeredList[i];
       const rawTool = rawResult.tools[i];
       const def = registered.toDefinition();
+
+      // 100% outputSchema invariant across all 105 tools
+      assert.ok(
+        registered.outputSchema !== undefined,
+        `Tool '${registered.name}' must declare an outputSchema`,
+      );
+      assert.ok(
+        def.outputSchema !== undefined,
+        `Tool '${registered.name}' definition must emit outputSchema`,
+      );
+      assert.strictEqual(def.outputSchema.type, 'object');
+      assert.deepStrictEqual(rawTool.outputSchema, def.outputSchema);
+      const compiledOutputValidator = ajvValidator.getValidator(
+        def.outputSchema,
+      );
+      assert.strictEqual(typeof compiledOutputValidator, 'function');
 
       // No internal metadata leaked to wire payload
       assert.strictEqual(Object.hasOwn(rawTool, 'readOnly'), false);
@@ -193,9 +214,34 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
       create_test_plan: { destructiveHint: false, idempotentHint: false },
       create_test_suite: { destructiveHint: false, idempotentHint: false },
       create_test_case: { destructiveHint: false, idempotentHint: false },
+      reorder_backlog_work_items: {
+        destructiveHint: false,
+        idempotentHint: false,
+      },
+      create_iteration: { destructiveHint: false, idempotentHint: false },
+      update_work_items_batch: {
+        destructiveHint: false,
+        idempotentHint: false,
+      },
+      create_pipeline: {
+        destructiveHint: false,
+        idempotentHint: false,
+      },
       // Idempotent non-destructive
       vote_pull_request: { destructiveHint: false, idempotentHint: true },
       update_pull_request_thread_status: {
+        destructiveHint: false,
+        idempotentHint: true,
+      },
+      update_pull_request_comment: {
+        destructiveHint: false,
+        idempotentHint: true,
+      },
+      rename_pipeline: {
+        destructiveHint: false,
+        idempotentHint: true,
+      },
+      update_test_case_steps: {
         destructiveHint: false,
         idempotentHint: true,
       },
@@ -203,6 +249,13 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
         destructiveHint: false,
         idempotentHint: true,
       },
+      update_team_capacity: { destructiveHint: false, idempotentHint: true },
+      assign_iteration: { destructiveHint: false, idempotentHint: true },
+      update_work_item_comment: {
+        destructiveHint: false,
+        idempotentHint: true,
+      },
+      link_work_item_to_pr: { destructiveHint: false, idempotentHint: true },
       // Destructive
       create_commit: { destructiveHint: true, idempotentHint: false },
       update_work_item: { destructiveHint: true, idempotentHint: true },
@@ -288,6 +341,7 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
     assert.strictEqual(formatToolTitle('get_work_item'), 'Get Work Item');
     assert.strictEqual(formatToolTitle('get_pr_url_by_id'), 'Get PR URL By ID');
     assert.strictEqual(formatToolTitle('run_wiql_api'), 'Run WIQL API');
+    assert.strictEqual(formatToolTitle('___'), '___');
 
     const roTool = defineTool({
       name: 'sample_read',
@@ -301,6 +355,25 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
     assert.deepStrictEqual(roTool.annotations, {
       title: 'Custom Read Title',
       readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    });
+
+    const rwToolCustom = defineTool({
+      name: 'sample_write_custom',
+      description: 'Write sample custom',
+      schema: z.object({}),
+      readOnly: false,
+      destructive: false,
+      idempotent: true,
+      title: 'Custom Write Title',
+      openWorld: false,
+      handler: () => Promise.resolve('ok'),
+    });
+    assert.deepStrictEqual(rwToolCustom.annotations, {
+      title: 'Custom Write Title',
+      readOnlyHint: false,
       destructiveHint: false,
       idempotentHint: true,
       openWorldHint: false,
@@ -343,5 +416,482 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
 
     const validMcp = { content: [{ type: 'text' as const, text: 'ok' }] };
     assert.strictEqual(formatToolResult(validMcp), validMcp);
+
+    const validMcpWithMeta = {
+      content: [{ type: 'text' as const, text: 'ok' }],
+      structuredContent: { ok: true },
+      isError: false,
+    };
+    assert.strictEqual(formatToolResult(validMcpWithMeta), validMcpWithMeta);
+
+    assert.deepStrictEqual(formatToolResult('plain text'), {
+      content: [{ type: 'text', text: 'plain text' }],
+    });
+
+    const invalidStructuredMcp = {
+      content: [{ type: 'text' as const, text: 'ok' }],
+      structuredContent: ['not-an-object'],
+    };
+    const wrappedInvalid = formatToolResult(invalidStructuredMcp);
+    assert.notStrictEqual(wrappedInvalid, invalidStructuredMcp);
+    assert.deepStrictEqual(
+      JSON.parse(wrappedInvalid.content[0].text),
+      invalidStructuredMcp,
+    );
+
+    const invalidIsErrorMcp = {
+      content: [{ type: 'text' as const, text: 'ok' }],
+      isError: 'yes',
+    };
+    const wrappedInvalidErr = formatToolResult(invalidIsErrorMcp);
+    assert.notStrictEqual(wrappedInvalidErr, invalidIsErrorMcp);
+  });
+
+  void it('supports outputSchema, jsonToolResult, and structuredContent normalization with lazy caching', async () => {
+    const outSchema = z.object({
+      id: z.number(),
+      createdAt: z.string(),
+    });
+    const inSchema = z.object({ id: z.number().optional() });
+    assert.strictEqual(toJsonSchema(inSchema), toJsonSchema(inSchema));
+    const firstConverted = toOutputJsonSchema(outSchema);
+    const secondConverted = toOutputJsonSchema(outSchema);
+    assert.strictEqual(firstConverted, secondConverted);
+    assert.strictEqual(firstConverted.type, 'object');
+
+    assert.throws(
+      () => toOutputJsonSchema(z.array(z.string())),
+      /object-rooted JSON Schema/,
+    );
+    assert.throws(
+      () => toOutputJsonSchema(z.string()),
+      /object-rooted JSON Schema/,
+    );
+
+    const createdAt = new Date('2026-12-12T12:00:00.000Z');
+    const structuredOnly = jsonToolResult({
+      id: 7,
+      createdAt,
+      omitted: undefined,
+    });
+    assert.deepStrictEqual(structuredOnly.structuredContent, {
+      id: 7,
+      createdAt: '2026-12-12T12:00:00.000Z',
+    });
+    assert.deepStrictEqual(
+      JSON.parse(structuredOnly.content[0].text),
+      structuredOnly.structuredContent,
+    );
+
+    const withLegacyArrayText = jsonToolResult(
+      { items: [{ id: 1 }], count: 1 },
+      [{ id: 1 }],
+    );
+    assert.deepStrictEqual(JSON.parse(withLegacyArrayText.content[0].text), [
+      { id: 1 },
+    ]);
+    assert.deepStrictEqual(withLegacyArrayText.structuredContent, {
+      items: [{ id: 1 }],
+      count: 1,
+    });
+
+    assert.throws(
+      () =>
+        jsonToolResult({
+          toJSON: () => [1, 2, 3],
+        }),
+      /must serialize to a JSON object/,
+    );
+    assert.throws(
+      () =>
+        jsonToolResult({
+          toJSON: () => undefined,
+        }),
+      /must serialize to a JSON object/,
+    );
+
+    const nonJsonObjText = jsonToolResult({ ok: true }, () => 'ignored');
+    assert.strictEqual(nonJsonObjText.content[0].text, '');
+
+    const verbatimText = textToolResult(
+      { wikiId: 'w1', pagePath: '/Home', content: '# Hello\nWorld' },
+      '# Hello\nWorld',
+    );
+    assert.strictEqual(verbatimText.content[0].text, '# Hello\nWorld');
+    assert.deepStrictEqual(verbatimText.structuredContent, {
+      wikiId: 'w1',
+      pagePath: '/Home',
+      content: '# Hello\nWorld',
+    });
+
+    // formatToolResult with includeStructuredContent handles non-object toJSON safely
+    const arrayToJson = formatToolResult(
+      { toJSON: () => [1, 2] },
+      { includeStructuredContent: true },
+    );
+    assert.strictEqual(arrayToJson.structuredContent, undefined);
+    assert.strictEqual(arrayToJson.content[0].text, '[\n  1,\n  2\n]');
+
+    const undefinedToJson = formatToolResult(
+      { toJSON: () => undefined },
+      { includeStructuredContent: true },
+    );
+    assert.strictEqual(undefinedToJson.structuredContent, undefined);
+    assert.strictEqual(undefinedToJson.content[0].text, '');
+
+    const structuredTool = defineTool({
+      name: 'sample_structured',
+      description: 'Return structured object',
+      schema: z.object({ id: z.number() }),
+      outputSchema: outSchema,
+      readOnly: true,
+      handler: (_ctx, input) => Promise.resolve({ id: input.id, createdAt }),
+    });
+    assert.strictEqual(structuredTool.outputSchema, outSchema);
+    const def1 = structuredTool.toDefinition();
+    const def2 = structuredTool.toDefinition();
+    assert.strictEqual(def1, def2);
+    assert.strictEqual(def1.outputSchema?.type, 'object');
+
+    const execResult = await structuredTool.execute(
+      {} as Parameters<typeof structuredTool.execute>[0],
+      { id: 42 },
+    );
+    assert.deepStrictEqual(execResult.structuredContent, {
+      id: 42,
+      createdAt: '2026-12-12T12:00:00.000Z',
+    });
+    assert.deepStrictEqual(
+      JSON.parse(execResult.content[0].text),
+      execResult.structuredContent,
+    );
+
+    const defaultArgsTool = defineTool({
+      name: 'sample_default_args',
+      description: 'Execute with undefined rawArgs',
+      schema: z.object({}),
+      readOnly: true,
+      handler: () => Promise.resolve('done'),
+    });
+    assert.strictEqual(defaultArgsTool.toDefinition().outputSchema, undefined);
+    const defaultArgsRes = await defaultArgsTool.execute(
+      {} as Parameters<typeof defaultArgsTool.execute>[0],
+      undefined,
+    );
+    assert.deepStrictEqual(defaultArgsRes, {
+      content: [{ type: 'text', text: 'done' }],
+    });
+  });
+
+  void it('matches JSON.parse(JSON.stringify) oracle across primitives, Date/toJSON, NaN/Infinity, arrays, __proto__, and BigInt', () => {
+    const withProto: Record<string, unknown> = {
+      str: 'hello',
+      num: 42,
+      nan: Number.NaN,
+      inf: Number.POSITIVE_INFINITY,
+      negInf: Number.NEGATIVE_INFINITY,
+      bool: true,
+      nil: null,
+      undef: undefined,
+      fn: () => 1,
+      sym: Symbol('s'),
+      when: new Date('2026-01-02T03:04:05.000Z'),
+      custom: {
+        toJSON() {
+          return { nested: [1, undefined, () => 2, Symbol('x'), Number.NaN] };
+        },
+      },
+      arr: [1, 'two', undefined, Number.POSITIVE_INFINITY, { ok: true }],
+    };
+    Object.defineProperty(withProto, '__proto__', {
+      value: { polluted: false },
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+
+    const serialized = JSON.stringify(withProto);
+    const oracle = JSON.parse(serialized) as Record<string, unknown>;
+    const formatted = formatToolResult(withProto, {
+      includeStructuredContent: true,
+    });
+    assert.deepStrictEqual(formatted.structuredContent, oracle);
+    assert.strictEqual(
+      Object.getPrototypeOf(formatted.structuredContent),
+      Object.prototype,
+    );
+    assert.deepStrictEqual(
+      Object.getOwnPropertyDescriptor(formatted.structuredContent, '__proto__')
+        ?.value,
+      { polluted: false },
+    );
+
+    const jsonRes = jsonToolResult(withProto);
+    assert.deepStrictEqual(jsonRes.structuredContent, oracle);
+
+    assert.throws(
+      () => jsonToolResult({ big: 10n }),
+      /Do not know how to serialize a BigInt/,
+    );
+  });
+
+  void it('matches JSON.stringify on toJSON() returning this, primitives, nested objects, shared DAGs, and rejects circular references', () => {
+    const selfToJson = {
+      a: 1,
+      nested: { ok: true },
+      toJSON() {
+        return this;
+      },
+    };
+    const primitiveToJson = {
+      toJSON() {
+        return 'serialized-primitive';
+      },
+    };
+    const sharedLeaf = { id: 7, tag: 'shared' };
+    const dagPayload: Record<string, unknown> = {
+      selfRef: selfToJson,
+      prim: primitiveToJson,
+      first: sharedLeaf,
+      second: sharedLeaf,
+      arr: [sharedLeaf, sharedLeaf],
+    };
+
+    const serializedDag = JSON.stringify(dagPayload);
+    const oracle = JSON.parse(serializedDag) as Record<string, unknown>;
+    assert.deepStrictEqual(
+      jsonToolResult(dagPayload).structuredContent,
+      oracle,
+    );
+    assert.deepStrictEqual(
+      formatToolResult(dagPayload, { includeStructuredContent: true })
+        .structuredContent,
+      oracle,
+    );
+
+    // Top-level object whose toJSON() returns this
+    const topLevelSelf: Record<string, unknown> = {
+      x: 42,
+      toJSON() {
+        return this;
+      },
+    };
+    const serializedTopLevelSelf = JSON.stringify(topLevelSelf);
+    assert.deepStrictEqual(
+      jsonToolResult(topLevelSelf).structuredContent,
+      JSON.parse(serializedTopLevelSelf),
+    );
+
+    // Circular object reference throws TypeError matching JSON.stringify
+    const circularObj: Record<string, unknown> = { name: 'loop' };
+    circularObj.self = circularObj;
+    assert.throws(
+      () => jsonToolResult(circularObj),
+      (err: unknown) =>
+        err instanceof TypeError &&
+        /Converting circular structure to JSON/.test(err.message),
+    );
+
+    // Circular array reference throws TypeError matching JSON.stringify
+    const circularArr: unknown[] = [1];
+    circularArr.push(circularArr);
+    assert.throws(
+      () => jsonToolResult({ items: circularArr }),
+      (err: unknown) =>
+        err instanceof TypeError &&
+        /Converting circular structure to JSON/.test(err.message),
+    );
+  });
+
+  void it('accepts Azure DevOps nullable payloads in AJV outputSchema validation for pipelines, test-plans, and raw REST tools', () => {
+    const registeredRegistry = getRegisteredToolRegistry();
+    const byName = new Map(
+      TOOLSET_NAMES.flatMap((ts) => registeredRegistry[ts]).map((tool) => [
+        tool.name,
+        tool,
+      ]),
+    );
+    const ajvValidator = new AjvJsonSchemaValidator();
+
+    const assertValidPayload = (
+      toolName: string,
+      payload: Record<string, unknown>,
+    ) => {
+      const tool = byName.get(toolName);
+      assert.ok(tool !== undefined, `Missing tool ${toolName}`);
+      const outputSchema = tool.toDefinition().outputSchema;
+      assert.ok(
+        outputSchema !== undefined,
+        `Missing outputSchema on ${toolName}`,
+      );
+      const validate = ajvValidator.getValidator(outputSchema);
+      const result = validate(payload);
+      assert.strictEqual(
+        result.valid,
+        true,
+        `${toolName} AJV validation failed: ${result.errorMessage ?? ''}`,
+      );
+    };
+
+    // Bug 1: in-progress pipeline runs emit null result and finishedDate
+    const inProgressRun = {
+      id: 10,
+      name: '20261212.1',
+      state: 'inProgress',
+      result: null,
+      createdDate: '2026-12-12T00:00:00Z',
+      finishedDate: null,
+      url: null,
+      pipeline: null,
+      resources: null,
+      artifacts: null,
+    };
+    assertValidPayload('get_pipeline_run', inProgressRun);
+    assertValidPayload('trigger_pipeline', inProgressRun);
+
+    // Bug 2: static and root test suites emit null parentSuite, queryString, requirementId
+    const rootSuite = {
+      id: 100,
+      name: 'Root Suite',
+      suiteType: 'staticTestSuite',
+      plan: { id: 1, name: 'Release Plan' },
+      parentSuite: null,
+      queryString: null,
+      requirementId: null,
+      defaultConfigurations: null,
+      url: null,
+    };
+    const staticSuite = {
+      id: 101,
+      name: 'Smoke Suite',
+      suiteType: 2,
+      plan: { id: 1, name: 'Release Plan' },
+      parentSuite: { id: 100, name: 'Root Suite' },
+      queryString: null,
+      requirementId: null,
+    };
+    assertValidPayload('create_test_suite', staticSuite);
+    assertValidPayload('list_test_suites', {
+      suites: [rootSuite, staticSuite],
+      value: [rootSuite, staticSuite],
+      count: 2,
+      continuationToken: null,
+    });
+
+    const testPlanWithNulls = {
+      id: 1,
+      name: 'Release Plan',
+      description: null,
+      state: null,
+      areaPath: null,
+      iteration: null,
+      startDate: null,
+      endDate: null,
+      owner: null,
+      rootSuite: null,
+      url: null,
+    };
+    assertValidPayload('create_test_plan', testPlanWithNulls);
+    assertValidPayload('list_test_plans', {
+      plans: [testPlanWithNulls],
+      count: 1,
+      continuationToken: null,
+    });
+
+    // Systemic sweep: raw Azure DevOps C# null fields across toolsets
+    assertValidPayload('get_project', {
+      id: 'proj-1',
+      name: 'Demo',
+      description: null,
+      url: null,
+      state: null,
+      revision: null,
+      visibility: null,
+      lastUpdateTime: null,
+    });
+    assertValidPayload('get_repository', {
+      id: 'repo-1',
+      name: 'empty-repo',
+      defaultBranch: null,
+      remoteUrl: null,
+      webUrl: null,
+      url: null,
+      project: null,
+      size: null,
+      isDisabled: null,
+    });
+    assertValidPayload('list_pull_requests', {
+      count: 1,
+      hasMoreResults: false,
+      value: [
+        {
+          pullRequestId: 7,
+          title: 'Draft PR',
+          description: null,
+          status: 'active',
+          sourceRefName: 'refs/heads/feat',
+          targetRefName: 'refs/heads/main',
+          createdBy: null,
+          reviewers: null,
+          repository: null,
+          url: null,
+          closedDate: null,
+          completionOptions: null,
+          mergeStatus: null,
+          lastMergeCommit: null,
+        },
+      ],
+    });
+    assertValidPayload('get_work_item_comments', {
+      totalCount: 1,
+      count: 1,
+      continuationToken: null,
+      nextPage: null,
+      url: null,
+      comments: [
+        {
+          id: 5,
+          text: 'Hello',
+          renderedText: null,
+          createdBy: { id: 'u1', displayName: null, uniqueName: null },
+          modifiedBy: null,
+          modifiedDate: null,
+          isDeleted: null,
+        },
+      ],
+    });
+    assertValidPayload('get_wikis', {
+      count: 1,
+      items: [
+        {
+          id: 'wiki-1',
+          name: 'Demo.wiki',
+          type: 'projectWiki',
+          mappedPath: null,
+          remoteUrl: null,
+          url: null,
+        },
+      ],
+    });
+    assertValidPayload('search_code', {
+      count: 0,
+      results: [],
+      infoCode: null,
+      facets: null,
+    });
+    assertValidPayload('list_iterations', {
+      id: 1,
+      name: 'Sprint 1',
+      attributes: null,
+      children: null,
+      hasChildren: null,
+    });
+    assertValidPayload('get_team_settings', {
+      backlogIteration: null,
+      defaultIteration: null,
+      workingDays: null,
+      bugsBehavior: null,
+      areaPaths: null,
+    });
   });
 });

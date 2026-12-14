@@ -1,12 +1,22 @@
-import { randomBytes } from 'node:crypto';
-import type { McpToolResult } from '../registry/tool-registry.ts';
+import { randomFillSync } from 'node:crypto';
+import type {
+  McpCallToolResult,
+  McpToolResult,
+} from '../registry/tool-registry.ts';
 
 const DEFAULT_SOURCE = 'AZURE DEVOPS';
 const TOOL_SOURCE_PREFIX = 'AZURE DEVOPS TOOL';
 const NONCE_BYTES = 16;
+const NONCE_POOL_BYTES = NONCE_BYTES * 256;
+const MAX_SOURCE_CACHE_ENTRIES = 512;
 const SPOTLIGHTED_SYMBOL = Symbol('ado.spotlighted');
 
-type SpotlightedToolResult = McpToolResult & {
+const noncePool = Buffer.alloc(NONCE_POOL_BYTES);
+let noncePoolOffset = NONCE_POOL_BYTES;
+const sanitizedSourceCache = new Map<string, string>();
+const toolSourceLabelCache = new Map<string, string>();
+
+type SpotlightedToolResult = McpCallToolResult & {
   readonly [SPOTLIGHTED_SYMBOL]?: true;
 };
 
@@ -43,12 +53,26 @@ function sanitizeSourceFragment(raw: string): string {
 }
 
 function sanitizeSource(source: string): string {
+  const cached = sanitizedSourceCache.get(source);
+  if (cached !== undefined) {
+    return cached;
+  }
   const sanitized = sanitizeSourceFragment(source);
-  return sanitized.length > 0 ? sanitized : DEFAULT_SOURCE;
+  const resolved = sanitized.length > 0 ? sanitized : DEFAULT_SOURCE;
+  if (sanitizedSourceCache.size < MAX_SOURCE_CACHE_ENTRIES) {
+    sanitizedSourceCache.set(source, resolved);
+  }
+  return resolved;
 }
 
 function generateNonce(): string {
-  return randomBytes(NONCE_BYTES).toString('hex');
+  if (noncePoolOffset + NONCE_BYTES > NONCE_POOL_BYTES) {
+    randomFillSync(noncePool);
+    noncePoolOffset = 0;
+  }
+  const start = noncePoolOffset;
+  noncePoolOffset += NONCE_BYTES;
+  return noncePool.toString('hex', start, start + NONCE_BYTES);
 }
 
 function isTextContentBlock(
@@ -64,7 +88,7 @@ function isTextContentBlock(
   );
 }
 
-function isAlreadySpotlighted(result: McpToolResult): boolean {
+function isAlreadySpotlighted(result: McpCallToolResult): boolean {
   const candidate: SpotlightedToolResult = result;
   return candidate[SPOTLIGHTED_SYMBOL] === true;
 }
@@ -74,10 +98,19 @@ function isAlreadySpotlighted(result: McpToolResult): boolean {
  * (e.g. `AZURE DEVOPS TOOL get_work_item`).
  */
 export function formatToolSourceLabel(toolName: string): string {
+  const cached = toolSourceLabelCache.get(toolName);
+  if (cached !== undefined) {
+    return cached;
+  }
   const safeToolName = sanitizeSourceFragment(toolName);
-  return safeToolName.length > 0
-    ? `${TOOL_SOURCE_PREFIX} ${safeToolName}`
-    : TOOL_SOURCE_PREFIX;
+  const label =
+    safeToolName.length > 0
+      ? `${TOOL_SOURCE_PREFIX} ${safeToolName}`
+      : TOOL_SOURCE_PREFIX;
+  if (toolSourceLabelCache.size < MAX_SOURCE_CACHE_ENTRIES) {
+    toolSourceLabelCache.set(toolName, label);
+  }
+  return label;
 }
 
 /**
@@ -99,13 +132,24 @@ export function spotlightContent(content: string, source: string): string {
  * Wrap every `{ type: 'text', text }` block in an `McpToolResult` with
  * spotlighting without mutating the input object.
  *
+ * Non-text content blocks (such as `resource_link`) and `structuredContent`
+ * (raw JSON object per MCP 2025-06-18) are preserved untouched.
+ *
  * Protected by a private Symbol marker so repeated calls on an already-wrapped
  * result are a strict no-op (zero double-wrapping).
  */
 export function wrapToolResultWithSpotlighting(
   result: McpToolResult,
   source: string,
-): McpToolResult {
+): McpToolResult;
+export function wrapToolResultWithSpotlighting(
+  result: McpCallToolResult,
+  source: string,
+): McpCallToolResult;
+export function wrapToolResultWithSpotlighting(
+  result: McpCallToolResult,
+  source: string,
+): McpCallToolResult {
   if (isAlreadySpotlighted(result)) {
     return result;
   }
@@ -116,7 +160,7 @@ export function wrapToolResultWithSpotlighting(
       : block,
   );
 
-  const wrapped: McpToolResult = {
+  const wrapped: McpCallToolResult = {
     ...result,
     content: wrappedContent,
   };

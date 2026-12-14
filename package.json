@@ -1,6 +1,6 @@
 {
   "name": "@fred-shark/mcp-server-azure-devops",
-  "version": "0.2.6",
+  "version": "0.2.8",
   "description": "Azure DevOps reference server for the Model Context Protocol (MCP)",
   "repository": {
     "type": "git",
@@ -129,7 +129,7 @@
     "husky": "^9.1.7",
     "lint-staged": "^17.6.2",
     "oxc-parser": "^0.161.0",
-    "oxfmt": "^0.81.0",
+    "oxfmt": "^0.82.0",
     "oxlint": "^1.95.0",
     "tsrs": "^7.1.0-beta.tsrs5",
     "typescript": "^7.0.2"

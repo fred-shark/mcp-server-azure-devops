@@ -21,7 +21,10 @@ import type {
   HttpRequestOptions,
   HttpResponse,
 } from '../http/http-client.ts';
-import { AzureDevOpsValidationError } from '../errors/index.ts';
+import {
+  AzureDevOpsError,
+  AzureDevOpsValidationError,
+} from '../errors/index.ts';
 import type { EventEngine } from '../events/event-engine.ts';
 import { logInfo } from '../logging.ts';
 
@@ -42,8 +45,39 @@ export interface ResolvedAzureDevOpsConfig {
   readonly disabledTools?: readonly string[];
   readonly readOnly: boolean;
   readonly spotlighting: boolean;
+  readonly dynamicWorkItemSchemas?: boolean;
   readonly eventPollIntervalMs?: number;
   readonly eventBufferSize?: number;
+  readonly transport?: 'stdio' | 'http';
+  readonly supportsTasks?: boolean;
+}
+
+export interface DetectedGitRemoteInfo {
+  readonly orgUrl: string;
+  readonly project?: string;
+  readonly repository?: string;
+  readonly isCloud: boolean;
+}
+
+export type ReportProgressFn = (
+  progress: number,
+  total?: number,
+  message?: string,
+) => Promise<void>;
+
+export interface ToolExecutionOptions {
+  readonly signal?: AbortSignal;
+  readonly reportProgress?: ReportProgressFn;
+  readonly inferredProject?: string;
+}
+
+/**
+ * Throw a cancellation error when the caller's AbortSignal has aborted.
+ */
+export function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new AzureDevOpsError('Operation cancelled by client');
+  }
 }
 
 /**
@@ -60,6 +94,9 @@ export interface ToolContext {
   readonly baseUrls: AzureDevOpsBaseUrls;
   readonly http: HttpClient;
   readonly eventEngine?: EventEngine;
+  readonly sessionCache?: Map<string, unknown>;
+  readonly signal?: AbortSignal;
+  readonly reportProgress?: ReportProgressFn;
 
   /**
    * Return a cached, authenticated `WebApi` instance for the configured org
@@ -143,12 +180,15 @@ export function resolveAzureDevOpsConfig(
     disabledTools: config.disabledTools ? [...config.disabledTools] : undefined,
     readOnly: config.readOnly === true,
     spotlighting: config.spotlighting !== false,
+    dynamicWorkItemSchemas: config.dynamicWorkItemSchemas !== false,
     ...(config.eventPollIntervalMs !== undefined
       ? { eventPollIntervalMs: config.eventPollIntervalMs }
       : {}),
     ...(config.eventBufferSize !== undefined
       ? { eventBufferSize: config.eventBufferSize }
       : {}),
+    transport: config.transport ?? 'stdio',
+    supportsTasks: config.supportsTasks !== false,
   };
 }
 
@@ -157,6 +197,7 @@ export interface CreateSessionOptions {
   authProvider?: AuthProvider;
   eventEngine?: EventEngine;
   sessionId?: string;
+  detectGitRemote?: (cwd: string) => DetectedGitRemoteInfo | undefined;
   webApiFactory?: (
     organizationUrl: string,
     provider: AuthProvider,
@@ -313,17 +354,60 @@ export function createAzureDevOpsSession(
     return resolved;
   };
 
+  // Session-scoped metadata cache (e.g. parsed work item form layouts)
+  const sessionCache = new Map<string, unknown>();
+
   return {
     config,
     baseUrls,
     http,
     ...(deps.eventEngine ? { eventEngine: deps.eventEngine } : {}),
+    sessionCache,
     getWebApi,
     getAuthHeader,
     requestAzureDevOps,
     resolveBaseUrls,
     resolveProjectId,
     resolveOptionalProjectId,
+  };
+}
+
+/**
+ * Bind per-request cancellation and progress callbacks onto a shared session
+ * `ToolContext` without mutating the base session.
+ */
+export function withToolExecutionContext(
+  base: ToolContext,
+  execution: ToolExecutionOptions,
+): ToolContext {
+  const inferredProject = execution.inferredProject?.trim() || undefined;
+  if (!execution.signal && !execution.reportProgress && !inferredProject) {
+    return base;
+  }
+  const signal = execution.signal;
+  const projectResolvers = inferredProject
+    ? {
+        resolveOptionalProjectId: (
+          explicitProjectId?: string,
+        ): string | undefined =>
+          base.resolveOptionalProjectId(explicitProjectId) ?? inferredProject,
+        resolveProjectId: (explicitProjectId?: string): string =>
+          base.resolveOptionalProjectId(explicitProjectId) ?? inferredProject,
+      }
+    : {};
+  return {
+    ...base,
+    ...(signal ? { signal } : {}),
+    ...(execution.reportProgress
+      ? { reportProgress: execution.reportProgress }
+      : {}),
+    ...projectResolvers,
+    requestAzureDevOps: <T = unknown>(
+      options: HttpRequestOptions & { context: string },
+    ) =>
+      base.requestAzureDevOps<T>(
+        signal ? { ...options, signal: options.signal ?? signal } : options,
+      ),
   };
 }
 
@@ -354,6 +438,9 @@ export function createSessionFromEnv(
       personalAccessToken,
       defaultProject,
       apiVersion,
+      ...(overrides.dynamicWorkItemSchemas !== undefined
+        ? { dynamicWorkItemSchemas: overrides.dynamicWorkItemSchemas }
+        : {}),
     },
     deps,
   );

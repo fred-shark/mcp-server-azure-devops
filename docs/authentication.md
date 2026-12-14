@@ -48,14 +48,20 @@ Ready-to-copy `.env` templates for all four methods live in [Environment Example
 | Toolset Area | Minimum Read Scope | Write Scope |
 | --- | --- | --- |
 | Repositories and Pull Requests | **Code (Read)** | **Code (Read & Write)** |
-| Work Items, Sprints, and Project Details | **Work Items (Read)** | **Work Items (Read & Write)** |
+| Work Items, Sprints, Backlogs, Capacity, and Project Details | **Work Items (Read)** | **Work Items (Read & Write)** |
 | Pipelines and Builds | **Build (Read)** | **Build (Read & Execute)** |
 | Projects, Teams, PR Checks, and Wiki Creation | **Project and Team (Read)** | None |
-| Pull Request Reviewer Resolution | **Identity (Read)** | None |
+| Pull Request Reviewer and Team Member Resolution | **Identity (Read)** | None |
 | User Profile and Organizations (Cloud) | **User Profile (Read)** | None |
 | Wikis | **Wiki (Read)** | **Wiki (Read & Write)** |
 | Test Plans and Build Test Results | **Test Management (Read)** | **Test Management (Read & Write)** |
 | Open Data Protocol (OData) Analytics | **Analytics (Read)** | None |
+
+The `work` toolset needs **Work Items (Read & Write)** for `reorder_backlog_work_items`, `update_team_capacity`, `create_iteration`, and `assign_iteration`. It adds **Identity (Read)** only when write tools are enabled, because `update_team_capacity` resolves an email or display name in `teamMemberId`. Read-only mode needs only **Work Items (Read)**.
+
+The `work-items` toolset also needs **Code (Read)** for `list_work_items_for_artifact` and `link_work_item_to_pr`. Both tools resolve repository names to project and repository Globally Unique Identifiers (GUIDs) through the Git API. Pass `projectGuid` and `repositoryGuid` to `link_work_item_to_pr` to skip that lookup.
+
+The `pipelines` toolset adds **Code (Read)** only when write tools are enabled, because `create_pipeline` resolves non-UUID Azure DevOps Git repository names through the Git API. Read-only mode needs only **Build (Read)** and **Test Management (Read)**.
 
 Select **Show all scopes** at the bottom of the Azure DevOps PAT form to reveal **Identity (Read)**, **User Profile (Read)**, **Wiki**, and **Analytics (Read)**.
 
@@ -155,7 +161,9 @@ The request flow runs in three stages:
 2. The server validates the signature against tenant JSON Web Key Set (JWKS) keys, issuer, audience, expiry, and `Mcp.Invoke`.
 3. The server exchanges the token on behalf of the user for an Azure DevOps token before any MCP tool runs.
 
-Missing or invalid tokens return HTTP `401` with a `WWW-Authenticate` challenge. Missing admin consent returns HTTP `403`. Conditional Access or Multi-Factor Authentication (MFA) step-up returns HTTP `401` with an `insufficient_claims` challenge. Upstream JWKS or OBO outages return HTTP `502` without incrementing the auth-failure lockout counter.
+Missing or invalid tokens return HTTP `401` with a `WWW-Authenticate` Bearer challenge that includes `resource_metadata="<origin>/.well-known/oauth-protected-resource"`. Missing admin consent returns HTTP `403`. Conditional Access or Multi-Factor Authentication (MFA) step-up returns HTTP `401` with an `insufficient_claims` challenge. Upstream JWKS or OBO outages return HTTP `502` without incrementing the auth-failure lockout counter.
+
+When `entra-obo` is active, the HTTP transport serves Request for Comments (RFC) 9728 OAuth Protected Resource Metadata on `GET /.well-known/oauth-protected-resource` and `GET /.well-known/oauth-protected-resource<httpPath>`. Each endpoint returns JSON with `resource`, `authorization_servers`, `scopes_supported`, and `bearer_methods_supported: ["header"]`. Both routes enforce `Host` and `Origin` checks plus rate limiting, and they return HTTP `404` when `entra-obo` is disabled.
 
 Startup enforces these constraints automatically:
 

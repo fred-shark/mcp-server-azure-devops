@@ -2,17 +2,18 @@
 
 <!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
 
-The `pull-requests` Model Context Protocol (MCP) toolset exposes 12 tools for managing pull requests, reviews, votes, checks, comments, and merges. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
+The `pull-requests` Model Context Protocol (MCP) toolset exposes 15 tools for managing pull requests, commit lookups, reviews, votes, checks, comments, and merges. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
 
 ## Overview
 
-Use the `pull-requests` toolset to create, inspect, list, comment on, review, vote on, update, and merge Git pull requests. All 12 tools support Azure DevOps Services and Azure DevOps Server.
+Use the `pull-requests` toolset to create, inspect, list, comment on, review, vote on, update, and merge Git pull requests. All 15 tools support Azure DevOps Services and Azure DevOps Server.
 
-`get_pull_request` requires no `repositoryId` parameter. Five other tools (`add_pull_request_comment`, `update_pull_request_thread_status`, `merge_pull_request`, `vote_pull_request`, and `manage_pull_request_reviewers`) accept an optional `repositoryId` and derive it automatically from `pullRequestId` when omitted. That lookup helps on Azure DevOps Server where pull request IDs are project-scoped.
+`get_pull_request` requires no `repositoryId` parameter. Six other tools (`add_pull_request_comment`, `update_pull_request_comment`, `update_pull_request_thread_status`, `merge_pull_request`, `vote_pull_request`, and `manage_pull_request_reviewers`) accept an optional `repositoryId` and derive it automatically from `pullRequestId` when omitted. That lookup helps on Azure DevOps Server where pull request IDs are project-scoped.
 
 - [`create_pull_request`](#create_pull_request)
 - [`get_pull_request`](#get_pull_request)
 - [`list_pull_requests`](#list_pull_requests)
+- [`list_my_pull_requests`](#list_my_pull_requests)
 - [`get_pull_request_comments`](#get_pull_request_comments)
 - [`add_pull_request_comment`](#add_pull_request_comment)
 - [`update_pull_request`](#update_pull_request)
@@ -22,6 +23,8 @@ Use the `pull-requests` toolset to create, inspect, list, comment on, review, vo
 - [`merge_pull_request`](#merge_pull_request)
 - [`vote_pull_request`](#vote_pull_request)
 - [`manage_pull_request_reviewers`](#manage_pull_request_reviewers)
+- [`list_prs_by_commits`](#list_prs_by_commits)
+- [`update_pull_request_comment`](#update_pull_request_comment)
 
 ## Tools
 
@@ -150,6 +153,46 @@ Returns `{ count, value, hasMoreResults, warning? }`. `value` is an array of `Gi
   "targetRefName": "refs/heads/main",
   "top": 10,
   "skip": 0
+}
+```
+
+### `list_my_pull_requests`
+
+List pull requests authored by or assigned for review to the authenticated caller across one repository or an entire project. The tool resolves your identity via `/_apis/connectionData`, deduplicates overlapping pull requests, and tags each item with `myRole` (`author`, `reviewer`, or `both`) and `myVote`.
+
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+| `repositoryId` | string | No | Git repository ID or name. Omit to query across all repositories in the project. |
+| `role` | string | No | Participation filter: `all` (default), `author`, or `reviewer`. |
+| `status` | string | No | Pull request status filter: `active` (default), `completed`, `abandoned`, or `all`. |
+| `top` | integer | No | Maximum number of pull requests to return (`1` to `100`). Defaults to `25`. |
+| `skip` | integer | No | Number of pull requests to skip for pagination. Defaults to `0`. |
+
+**Response**
+
+Returns `{ userId, userDisplayName?, projectId, repositoryId?, role, status, count, hasMore, pullRequests }` in both `structuredContent` and JSON text. Results sort deterministically by `creationDate` descending and tie-break by `pullRequestId` descending.
+
+**Error Cases**
+
+- `AzureDevOpsValidationError` when `projectId` is unset or when `top` or `skip` is out of range.
+- `AzureDevOpsResourceNotFoundError` when the authenticated caller identity, project, or repository cannot be resolved.
+- `AzureDevOpsError` when credentials lack code read access (`vso.code`).
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "role": "all",
+  "status": "active",
+  "top": 25
 }
 ```
 
@@ -584,5 +627,84 @@ List, add, update (`isRequired` true or false), or remove reviewers on a pull re
       "isRequired": false
     }
   ]
+}
+```
+
+### `list_prs_by_commits`
+
+Find pull requests associated with one or more commit SHAs in a repository.
+
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `repositoryId` | string | Yes | ID or name of the Git repository. |
+| `commits` | string[] | Yes | List of 1 to 100 commit SHAs (4 to 40 hexadecimal characters each). |
+| `queryType` | enum | No | Query mode: `lastMergeCommit` (default) or `commit`. |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+
+**Response**
+
+Returns structured JSON `{ projectId, repositoryId, queryType, commitCount, pullRequestCount, resultsByCommit, pullRequests }`. `resultsByCommit` maps each normalized lowercase commit SHA to its sorted pull requests, and `pullRequests` contains the deduplicated union sorted by `pullRequestId`.
+
+**Error Cases**
+
+- `AzureDevOpsValidationError` when `commits` is empty, exceeds 100 items, or contains a non-hexadecimal SHA.
+- `AzureDevOpsResourceNotFoundError` when the repository or query response is not found.
+- `AzureDevOpsAuthenticationError` (`401`) or `AzureDevOpsPermissionError` (`403`) when credentials lack `vso.code`.
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "repositoryId": "MyRepo",
+  "commits": ["a1b2c3d4", "deadbeef1234"],
+  "queryType": "lastMergeCommit"
+}
+```
+
+### `update_pull_request_comment`
+
+Edit the markdown content of an existing pull request thread comment.
+
+- **Access**: Write (`readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `pullRequestId` | integer | Yes | Positive numeric ID of the pull request. |
+| `threadId` | integer | Yes | Positive numeric ID of the comment thread. |
+| `commentId` | integer | Yes | Positive numeric ID of the comment to edit. |
+| `content` | string | Yes | Non-empty updated markdown content for the comment. |
+| `repositoryId` | string | No | ID or name of the repository. Derived from `pullRequestId` when omitted. |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+
+**Response**
+
+Returns structured JSON `{ projectId, repositoryId, pullRequestId, threadId, commentId, content, commentType?, author?, publishedDate?, lastUpdatedDate?, lastContentUpdatedDate?, isDeleted }`.
+
+**Error Cases**
+
+- `AzureDevOpsValidationError` when any numeric ID is not a positive integer, `content` is blank, or `repositoryId` cannot be derived.
+- `AzureDevOpsResourceNotFoundError` when the pull request, thread, or comment does not exist (`404`).
+- `AzureDevOpsAuthenticationError` (`401`) or `AzureDevOpsPermissionError` (`403`) when credentials lack `vso.code_write`.
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "pullRequestId": 42,
+  "threadId": 10,
+  "commentId": 2,
+  "content": "Updated review comment after latest push."
 }
 ```

@@ -30,6 +30,8 @@ Boolean options accept `true`, `1`, `yes`, or `on` for enabled, and `false`, `0`
 | `AZURE_DEVOPS_API_VERSION` | String | `7.1` | Azure DevOps REST `api-version` such as `7.1`, `7.0`, `6.0`, or `5.0` | Optional (set lower for Azure DevOps Server) |
 | `AZURE_DEVOPS_ENV_FILE` | String | `.env` | Path to a custom `.env` file (fails fast if missing when set explicitly) | Optional |
 
+If `AZURE_DEVOPS_DEFAULT_PROJECT` is unset on a `stdio` session and the client advertises `roots`, the server queries `roots/list`. It inspects local `file://` Git workspace remotes that match `AZURE_DEVOPS_ORG_URL` to infer a default project. The server caches this hint per session, refreshes it on `notifications/roots/list_changed`, and never mutates `process.env` or global configuration. Multi-tenant `http` sessions never invoke `roots/list`.
+
 ### Azure Identity Service Principal Credentials
 
 `@azure/identity`'s `DefaultAzureCredential` reads these variables automatically when `AZURE_DEVOPS_AUTH_METHOD=azure-identity`. See the [Authentication Guide](./authentication.md) for managed identity and Azure CLI alternatives.
@@ -49,10 +51,11 @@ Boolean options accept `true`, `1`, `yes`, or `on` for enabled, and `false`, `0`
 | `AZURE_DEVOPS_DISABLED_TOOLS` | CSV string | None | Exact registered tool names (unknown names log a warning) | Optional |
 | `AZURE_DEVOPS_READ_ONLY` | Boolean | `false` | `true` or `false` (blocks all write tools fail-closed) | Optional |
 | `AZURE_DEVOPS_SPOTLIGHTING` | Boolean | `true` | `true` or `false` (wraps tool text in 128-bit nonce delimiters) | Optional |
+| `AZURE_DEVOPS_DYNAMIC_WORK_ITEM_SCHEMAS` | Boolean | `true` | `true` or `false` (synthesizes process-aware work item `outputSchema` fields in `tools/list` when a project is known) | Optional |
 
 ### Logging
 
-All logs write to `stderr` so `stdio` JSON-RPC output on `stdout` stays clean.
+All process diagnostics write to `stderr` so `stdio` JSON-RPC output on `stdout` stays clean. The server also advertises MCP `capabilities.logging` and handles `logging/setLevel` with per-session Request for Comments (RFC) 5424 severity filtering. Supported levels range from `debug` through `emergency` and default to `warning`. Protocol `notifications/message` payloads redact credentials automatically.
 
 | Variable | Type | Default | Valid Range or Format | Required Condition |
 | --- | --- | --- | --- | --- |
@@ -151,14 +154,14 @@ The server evaluates tool filters at startup in four sequential stages:
 | `users` | None | 1 |
 | `organizations` | None | 1 |
 | `projects` | None | 4 |
-| `repositories` | `repos` | 10 |
-| `work-items` | `work_items`, `workitems` | 11 |
+| `repositories` | `repos` | 11 |
+| `work-items` | `work_items`, `workitems` | 19 |
 | `search` | None | 3 |
-| `pull-requests` | `pull_requests`, `pullrequests`, `prs` | 12 |
-| `pipelines` | None | 10 |
+| `pull-requests` | `pull_requests`, `pullrequests`, `prs` | 13 |
+| `pipelines` | None | 12 |
 | `wikis` | None | 6 |
 | `test-plans` | `test_plans`, `testplans` | 10 |
-| `work` | `sprints`, `iterations` | 4 |
+| `work` | `sprints`, `iterations` | 13 |
 | `analytics` | `odata` | 3 |
 | `events` | None | 2 |
 
@@ -185,6 +188,10 @@ Spotlighting stays enabled by default (`AZURE_DEVOPS_SPOTLIGHTING=true`) to isol
 
 Disable Spotlighting only when a trusted local client cannot parse the wrapper by passing `--no-spotlighting` or `AZURE_DEVOPS_SPOTLIGHTING=false`.
 
+All 105 tools declare an object-rooted MCP `outputSchema` and emit a raw JSON object in `structuredContent` while preserving backwards-compatible `content[0].text` payloads. Spotlighting wraps `content[0].text` while leaving `structuredContent` and `resource_link` blocks untouched so schema validators and typed clients can parse `structuredContent` directly. Always treat both `content[0].text` and `structuredContent` as untrusted external data.
+
+Every tool also advertises `execution.taskSupport = "optional"` for session-scoped MCP Tasks (`tasks/get`, `tasks/result`, `tasks/list`, and `tasks/cancel`). Task retention defaults to a `60,000` ms Time To Live (TTL) clamped between `1,000` ms and `600,000` ms. Each session stores up to `100` tasks and supports `AbortSignal` cancellation.
+
 ## Organization URLs and `AZURE_DEVOPS_API_VERSION` Matrix
 
 ### Supported `AZURE_DEVOPS_ORG_URL` Formats
@@ -202,7 +209,7 @@ Disable Spotlighting only when a trusted local client cannot parse the wrapper b
 
 | Product | Recommended `AZURE_DEVOPS_API_VERSION` | Max Preview Version | Analytics Open Data Protocol (OData) Versions | Key Notes |
 | --- | --- | --- | --- | --- |
-| Azure DevOps Services (Cloud) | `7.1` (default) | `7.2-preview` | `v1.0`, `v2.0`, `v3.0-preview`, `v4.0-preview` | Supports all 77 tools |
+| Azure DevOps Services (Cloud) | `7.1` (default) | `7.2-preview` | `v1.0`, `v2.0`, `v3.0-preview`, `v4.0-preview` | Supports all 105 tools |
 | Azure DevOps Server 2022 | `7.0` | `7.0-preview` | `v1.0`, `v2.0`, `v3.0-preview`, `v4.0-preview` | Cloud-only tools (`get_me`, `list_organizations`) are unavailable |
 | Azure DevOps Server 2020 | `6.0` | `6.0-preview` | `v1.0`, `v2.0`, `v3.0-preview` | `pipelines`, `search`, `build/stages`, and `wiki/pagesbatch` use `6.0-preview.1` |
 | Azure DevOps Server 2019 | `5.0` | `5.0-preview` | `v1.0`, `v2.0`, `v3.0-preview` (requires Analytics extension) | `pipelines`, `build/stages`, `wiki/pagesbatch`, and `testplan` APIs are absent on Server 2019 Release to Manufacturing (RTM) |

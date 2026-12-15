@@ -38,6 +38,7 @@ This fork adds the `azdevops-cli` binary and CLI-only workflows. See [docs/cli.m
 - `src/cli/azdevops-cli.ts`: CLI entry point. `src/cli/program.ts` builds one command for each tool in `getFeatureModules()`, so new tools need no CLI changes.
 - `src/workflows/task-context-export/`: The `task-context-collect` evidence pack collector. Tests replace Azure DevOps calls with `overrideTaskContextServices()`.
 - Fetch upstream changes with `git fetch upstream` and merge `upstream/main` on a separate branch.
+- Release Please runs only on manual dispatch (`.github/workflows/release-please.yml`). Keep the upstream version in `package.json` and `.github/release-please-manifest.json` when you merge upstream.
 
 ## Canonical Pointers
 

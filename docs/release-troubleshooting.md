@@ -6,13 +6,14 @@ Diagnose and recover from automated Release Please and npm publishing failures. 
 
 ## Understanding the Release Process
 
-The repository uses [Release Please](https://github.com/googleapis/release-please) and npm Trusted Publishers via OpenID Connect (OIDC) to automate versioning and publishing:
+The repository uses [Release Please](https://github.com/googleapis/release-please) and npm Trusted Publishers via OpenID Connect (OIDC) to automate versioning and publishing. In this fork, the workflow runs only on manual dispatch (`workflow_dispatch`), so pushes to `main` do not start it:
 
-1. Push Conventional Commits to `main` (Release Please ignores changes under `.agents/**` and `skills-lock.json`).
-2. Wait for Release Please to open or update a release pull request using `RELEASE_PAT` or fallback `GITHUB_TOKEN`.
-3. Merge the release pull request to update version files, create the GitHub release tag, and publish to npm.
+1. Push Conventional Commits to `main`.
+2. Run the Release Please workflow with an empty `tag` input to open or update the release pull request.
+3. Merge the release pull request to update version files.
+4. Run the Release Please workflow manually again to create the GitHub release tag and publish to npm.
 
-Merging updates `CHANGELOG.md`, `package.json`, and `.github/release-please-manifest.json`, creates a tag such as `mcp-server-azure-devops-v0.2.1`, and publishes with npm provenance.
+The workflow uses `RELEASE_PAT` or falls back to `GITHUB_TOKEN`. The release pull request updates `CHANGELOG.md`, `package.json`, and `.github/release-please-manifest.json`. The next manual run after the merge creates a tag such as `mcp-server-azure-devops-v0.2.1` and publishes with npm provenance.
 
 ## Troubleshooting Common Issues
 

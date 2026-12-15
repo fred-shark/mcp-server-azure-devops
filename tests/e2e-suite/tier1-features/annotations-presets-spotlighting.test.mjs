@@ -191,6 +191,69 @@ describe('Tier 1 — Area 2: Full MCP ToolAnnotations & Workflow Presets (F6, F8
       assert.equal(annotations.openWorldHint, true, `${name}.openWorldHint`);
     }
 
+    const closedWorldReadOnlyTools = [
+      'get_work_items_batch',
+      'list_work_items_for_artifact',
+      'get_saved_query',
+      'list_prs_by_commits',
+      'get_build_changes',
+      'list_pipeline_revisions',
+    ];
+    for (const name of closedWorldReadOnlyTools) {
+      const { annotations } = requireTool(tools, name);
+      assert.equal(annotations.readOnlyHint, true, `${name}.readOnlyHint`);
+      assert.equal(
+        annotations.destructiveHint,
+        false,
+        `${name}.destructiveHint`,
+      );
+      assert.equal(annotations.idempotentHint, true, `${name}.idempotentHint`);
+      assert.equal(annotations.openWorldHint, false, `${name}.openWorldHint`);
+    }
+
+    const closedWorldWriteTools = [
+      ['update_work_items_batch', false],
+      ['update_work_item_comment', true],
+      ['link_work_item_to_pr', true],
+      ['update_pull_request_comment', true],
+      ['create_pipeline', false],
+      ['rename_pipeline', true],
+    ];
+    for (const [name, idempotent] of closedWorldWriteTools) {
+      const { annotations } = requireTool(tools, name);
+      assert.equal(annotations.readOnlyHint, false, `${name}.readOnlyHint`);
+      assert.equal(
+        annotations.destructiveHint,
+        false,
+        `${name}.destructiveHint`,
+      );
+      assert.equal(
+        annotations.idempotentHint,
+        idempotent,
+        `${name}.idempotentHint`,
+      );
+      assert.equal(annotations.openWorldHint, false, `${name}.openWorldHint`);
+    }
+
+    // `replace` overwrites the existing steps, and a repeated `append` adds
+    // the same steps again.
+    const testCaseSteps = requireTool(tools, 'update_test_case_steps');
+    assert.deepEqual(
+      {
+        readOnlyHint: testCaseSteps.annotations.readOnlyHint,
+        destructiveHint: testCaseSteps.annotations.destructiveHint,
+        idempotentHint: testCaseSteps.annotations.idempotentHint,
+        openWorldHint: testCaseSteps.annotations.openWorldHint,
+      },
+      {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+      'update_test_case_steps annotations',
+    );
+
     const destructiveWriteTools = [
       'create_commit',
       'update_work_item',
@@ -457,10 +520,19 @@ describe('Tier 1 — Area 2: Full MCP ToolAnnotations & Workflow Presets (F6, F8
     addCleanup(() => mockAdo.close());
 
     const expectedWorkTools = [
+      'assign_iteration',
+      'create_iteration',
+      'get_backlog_work_items',
+      'get_iteration_capacities',
       'get_iteration_work_items',
+      'get_my_capacity',
+      'get_team_capacity',
       'get_team_settings',
+      'list_backlogs',
       'list_iterations',
       'list_team_iterations',
+      'reorder_backlog_work_items',
+      'update_team_capacity',
     ];
     const expectedAnalyticsTools = [
       'get_analytics_metrics',
@@ -509,7 +581,7 @@ describe('Tier 1 — Area 2: Full MCP ToolAnnotations & Workflow Presets (F6, F8
     assert.deepEqual(
       workTools.map((tool) => tool.name).sort(),
       expectedWorkTools,
-      'Expected --toolsets work to resolve exact 4 work tools',
+      'Expected --toolsets work to resolve exact 13 work tools',
     );
   });
 

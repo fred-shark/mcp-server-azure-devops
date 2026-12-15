@@ -68,4 +68,27 @@ export interface AzureDevOpsConfig {
    * @default 1000
    */
   eventBufferSize?: number;
+
+  /**
+   * When true (default), `tools/list` synthesizes process-aware `outputSchema`
+   * field definitions for work item tools from the active project's work item
+   * types and pre-warms per-type form-layout caches.
+   * @default true
+   */
+  dynamicWorkItemSchemas?: boolean;
+
+  /**
+   * Active MCP transport mode. Used to restrict local-only capabilities such as
+   * `roots/list` workspace inference strictly to stdio sessions.
+   * @default 'stdio'
+   */
+  transport?: 'stdio' | 'http';
+
+  /**
+   * When true (default), the server advertises MCP Tasks (`capabilities.tasks`,
+   * `execution.taskSupport`) and handles `tasks/*` requests. Set to `false` in
+   * stateless HTTP mode where per-request server instances close immediately.
+   * @default true
+   */
+  supportsTasks?: boolean;
 }

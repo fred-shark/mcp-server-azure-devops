@@ -1,12 +1,7 @@
 name: Release Please
 
+# Fork: run only on manual dispatch. Pushes to main do not open release PRs.
 on:
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - '.agents/**'
-      - 'skills-lock.json'
   workflow_dispatch:
     inputs:
       tag:

@@ -36,6 +36,7 @@ void describe('createAzureDevOpsServer deep seam tests', () => {
     authMethod: AuthenticationMethod.PersonalAccessToken,
     personalAccessToken: 'super-secret-pat-value',
     defaultProject: 'demo-project',
+    dynamicWorkItemSchemas: false,
   };
 
   function getHandler(
@@ -57,7 +58,7 @@ void describe('createAzureDevOpsServer deep seam tests', () => {
     return handler;
   }
 
-  void it('registers all 77 tools across 13 toolsets with explicit boolean readOnly', () => {
+  void it('registers all 105 tools across 13 toolsets with explicit boolean readOnly', () => {
     const registry = getToolRegistry();
     let total = 0;
     for (const toolset of TOOLSET_NAMES) {
@@ -67,7 +68,7 @@ void describe('createAzureDevOpsServer deep seam tests', () => {
         total += 1;
       }
     }
-    assert.strictEqual(total, 77);
+    assert.strictEqual(total, 105);
   });
 
   void it('keeps KNOWN_TOOLS_BY_TOOLSET in exact parity with getRegisteredToolRegistry', () => {
@@ -369,7 +370,7 @@ void describe('createAzureDevOpsServer deep seam tests', () => {
       { method: 'resources/templates/list', params: {} },
       {},
     )) as { resourceTemplates: Array<{ uriTemplate: string }> };
-    assert.strictEqual(templates.resourceTemplates.length, 9);
+    assert.strictEqual(templates.resourceTemplates.length, 10);
 
     const readResource = getHandler(
       server,
@@ -586,7 +587,7 @@ void describe('createAzureDevOpsServer deep seam tests', () => {
       { method: 'resources/templates/list', params: {} },
       {},
     )) as { resourceTemplates: Array<{ uriTemplate: string }> };
-    assert.strictEqual(templates.resourceTemplates.length, 5);
+    assert.strictEqual(templates.resourceTemplates.length, 6);
     assert.strictEqual(
       templates.resourceTemplates.some((t) =>
         t.uriTemplate.includes('/events/'),
@@ -731,6 +732,236 @@ void describe('createAzureDevOpsServer deep seam tests', () => {
         assert.strictEqual(err.code, ErrorCode.InvalidRequest);
         return true;
       },
+    );
+  });
+
+  void it('reads ado://{org}/{project}/work-item-types/{type} resources and emits outputSchema/structuredContent on work-items tools', async () => {
+    const getWorkItemTypeMock = mock.fn(() =>
+      Promise.resolve({
+        name: 'User Story',
+        referenceName: 'Microsoft.VSTS.WorkItemTypes.UserStory',
+        description: 'Tracks user story work',
+        xmlForm:
+          '<FORM><WebLayout><SystemControls>' +
+          '<Control FieldName="System.Title" />' +
+          '<Control FieldName="System.State" />' +
+          '</SystemControls><Page Label="Details"><Section><Group Label="Main">' +
+          '<Control FieldName="System.Description" />' +
+          '<Control FieldName="Custom.HiddenFlag" Visible="false" />' +
+          '</Group></Section></Page></WebLayout></FORM>',
+        fieldInstances: [
+          {
+            referenceName: 'System.Title',
+            name: 'Title',
+            alwaysRequired: true,
+          },
+          {
+            referenceName: 'System.State',
+            name: 'State',
+            alwaysRequired: true,
+          },
+          {
+            referenceName: 'System.Description',
+            name: 'Description',
+            alwaysRequired: false,
+          },
+          {
+            referenceName: 'Custom.HiddenFlag',
+            name: 'Hidden Flag',
+            alwaysRequired: false,
+          },
+          {
+            referenceName: 'WEF_12345_Kanban.Column',
+            name: 'Kanban Column',
+            alwaysRequired: false,
+          },
+        ],
+      }),
+    );
+    const getWorkItemMock = mock.fn(() =>
+      Promise.resolve({
+        id: 101,
+        rev: 3,
+        url: 'https://dev.azure.com/test-org/demo-project/_apis/wit/workItems/101',
+        fields: {
+          'System.TeamProject': 'demo-project',
+          'System.WorkItemType': 'User Story',
+          'System.Title': 'Ship outputSchema',
+          'System.State': 'Active',
+          'System.Description': '<p>Details</p>',
+          'Custom.HiddenFlag': 'internal',
+          'WEF_12345_Kanban.Column': 'Doing',
+        },
+      }),
+    );
+    const mockWebApi = {
+      serverUrl: 'https://dev.azure.com/test-org',
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          getWorkItem: getWorkItemMock,
+          getWorkItemType: getWorkItemTypeMock,
+        }),
+      ),
+    } as unknown as WebApi;
+    const server = createAzureDevOpsServer(
+      { ...baseConfig, toolsets: ['work-items', 'events'] },
+      { webApiFactory: mock.fn(() => Promise.resolve(mockWebApi)) },
+    );
+
+    const listHandler = getHandler(
+      server,
+      ListToolsRequestSchema.shape.method.value,
+    );
+    const listed = ListToolsResultSchema.parse(
+      await listHandler({ method: 'tools/list', params: {} }, {}),
+    );
+    const getWiDef = listed.tools.find((t) => t.name === 'get_work_item');
+    const getTypeDef = listed.tools.find(
+      (t) => t.name === 'get_work_item_type',
+    );
+    const pollEventsDef = listed.tools.find((t) => t.name === 'poll_events');
+    assert.strictEqual(getWiDef?.outputSchema?.type, 'object');
+    assert.strictEqual(getTypeDef?.outputSchema?.type, 'object');
+    assert.strictEqual(pollEventsDef?.outputSchema?.type, 'object');
+
+    const readResource = getHandler(
+      server,
+      ReadResourceRequestSchema.shape.method.value,
+    );
+    const resourceRes = (await readResource(
+      {
+        method: 'resources/read',
+        params: {
+          uri: 'ado://test-org/demo-project/work-item-types/User%20Story',
+        },
+      },
+      {},
+    )) as { contents: Array<{ uri: string; mimeType: string; text: string }> };
+    assert.strictEqual(resourceRes.contents[0].mimeType, 'application/json');
+    const typeMeta = JSON.parse(resourceRes.contents[0].text) as {
+      name: string;
+      visibleFields: string[];
+      requiredFields: string[];
+      hiddenFields: string[];
+    };
+    assert.strictEqual(typeMeta.name, 'User Story');
+    assert.deepStrictEqual(typeMeta.visibleFields, [
+      'System.Title',
+      'System.State',
+      'System.Description',
+    ]);
+    assert.deepStrictEqual(typeMeta.requiredFields, [
+      'System.Title',
+      'System.State',
+    ]);
+    assert.deepStrictEqual(typeMeta.hiddenFields, [
+      'Custom.HiddenFlag',
+      'WEF_12345_Kanban.Column',
+    ]);
+
+    // Subsequent get_work_item reuses the session-cached layout (no 2nd getWorkItemType call)
+    const callHandler = getHandler(
+      server,
+      CallToolRequestSchema.shape.method.value,
+    );
+    const wiResult = (await callHandler(
+      {
+        method: 'tools/call',
+        params: { name: 'get_work_item', arguments: { workItemId: 101 } },
+      },
+      {},
+    )) as {
+      content: Array<{ type: string; text?: string; uri?: string }>;
+      structuredContent?: Record<string, unknown>;
+    };
+    assert.strictEqual(getWorkItemTypeMock.mock.callCount(), 1);
+    assert.strictEqual(wiResult.content.length, 2);
+    assert.strictEqual(wiResult.content[0].type, 'text');
+    assert.match(wiResult.content[0].text ?? '', /^<<[0-9a-f]{32}>>/);
+    assert.strictEqual(wiResult.content[1].type, 'resource_link');
+    assert.strictEqual(wiResult.structuredContent?.id, 101);
+    assert.strictEqual(wiResult.structuredContent?.hiddenFieldCount, 2);
+    assert.deepStrictEqual(wiResult.structuredContent?.hiddenFieldNames, [
+      'Custom.HiddenFlag',
+      'WEF_12345_Kanban.Column',
+    ]);
+  });
+
+  void it('keeps succeeded tool calls successful when resource_link derivation encounters malformed inputs', async () => {
+    const getItemContent = mock.fn(() =>
+      Promise.resolve(Readable.from(['export const ok = true;\n'])),
+    );
+    const getItems = mock.fn(() => Promise.resolve([]));
+    const mockWebApi = {
+      serverUrl: 'https://dev.azure.com/test-org',
+      getGitApi: mock.fn(() =>
+        Promise.resolve({
+          getItemContent,
+          getItems,
+        }),
+      ),
+    } as unknown as WebApi;
+    const server = createAzureDevOpsServer(
+      { ...baseConfig, toolsets: ['repositories'] },
+      { webApiFactory: mock.fn(() => Promise.resolve(mockWebApi)) },
+    );
+    const callHandler = getHandler(
+      server,
+      CallToolRequestSchema.shape.method.value,
+    );
+
+    const slashBranchResult = (await callHandler(
+      {
+        method: 'tools/call',
+        params: {
+          name: 'get_file_content',
+          arguments: {
+            projectId: 'demo-project',
+            repositoryId: 'demo-repo',
+            path: '/src/index.ts',
+            version: '/',
+            versionType: 'branch',
+          },
+        },
+      },
+      {},
+    )) as {
+      isError?: boolean;
+      content: Array<{ type: string; text?: string }>;
+      structuredContent?: Record<string, unknown>;
+    };
+    assert.notStrictEqual(slashBranchResult.isError, true);
+    assert.strictEqual(slashBranchResult.content.length, 1);
+    assert.strictEqual(slashBranchResult.content[0].type, 'text');
+    assert.strictEqual(
+      slashBranchResult.structuredContent?.content,
+      'export const ok = true;\n',
+    );
+
+    const loneSurrogateResult = (await callHandler(
+      {
+        method: 'tools/call',
+        params: {
+          name: 'get_file_content',
+          arguments: {
+            projectId: 'demo-project',
+            repositoryId: '\uD800',
+            path: '/src/index.ts',
+          },
+        },
+      },
+      {},
+    )) as {
+      isError?: boolean;
+      content: Array<{ type: string; text?: string }>;
+      structuredContent?: Record<string, unknown>;
+    };
+    assert.notStrictEqual(loneSurrogateResult.isError, true);
+    assert.strictEqual(loneSurrogateResult.content.length, 1);
+    assert.strictEqual(loneSurrogateResult.content[0].type, 'text');
+    assert.strictEqual(
+      loneSurrogateResult.structuredContent?.content,
+      'export const ok = true;\n',
     );
   });
 });

@@ -16,6 +16,33 @@ export const GetWorkItemSchema = z.object({
     .describe(
       'The level of detail to include in the response: "none", "relations", "fields", "links", or "all". Defaults to "all" if not specified.',
     ),
+  fields: z
+    .array(z.string())
+    .optional()
+    .describe(
+      'Optional list of field reference names to include explicitly, including hidden or internal fields.',
+    ),
+  includeHiddenFields: z
+    .boolean()
+    .optional()
+    .describe(
+      'Include all hidden and internal fields (such as WEF_* and System.Watermark) instead of projecting to form-visible fields. Defaults to false.',
+    ),
+});
+
+/**
+ * Schema for getting work item type metadata and form layout
+ */
+export const GetWorkItemTypeSchema = z.object({
+  workItemType: z
+    .string()
+    .trim()
+    .min(1, 'workItemType must not be empty')
+    .describe(
+      'The name of the work item type (for example, "Task", "Bug", or "User Story")',
+    ),
+  projectId: z.string().optional().describe(projectIdDescription),
+  organizationId: z.string().optional().describe(organizationIdDescription),
 });
 
 /**
@@ -38,6 +65,65 @@ export const ListWorkItemsSchema = z.object({
         'Use full field reference names, such as "Microsoft.VSTS.Scheduling.StoryPoints", ' +
         '"System.IterationPath", or "System.AreaPath".',
     ),
+});
+
+/**
+ * Schema for listing work items assigned to, created by, or recently touched by the authenticated user
+ */
+export const ListMyWorkItemsSchema = z.object({
+  projectId: z
+    .string()
+    .optional()
+    .describe(
+      'Optional project ID or name to scope results (defaults to AZURE_DEVOPS_DEFAULT_PROJECT when configured, or queries across projects when unset)',
+    ),
+  organizationId: z.string().optional().describe(organizationIdDescription),
+  mode: z
+    .enum(['assigned', 'created', 'recent_activity'])
+    .optional()
+    .default('assigned')
+    .describe(
+      'Query mode: "assigned" (assigned to @Me, default), "created" (created by @Me), or "recent_activity" (recent account activity)',
+    ),
+  states: z
+    .array(z.string().trim().min(1))
+    .optional()
+    .describe(
+      'Optional list of work item states to include (for example, ["Active", "New"])',
+    ),
+  workItemTypes: z
+    .array(z.string().trim().min(1))
+    .optional()
+    .describe(
+      'Optional list of work item types to include (for example, ["Bug", "User Story"])',
+    ),
+  excludeClosed: z
+    .boolean()
+    .optional()
+    .describe(
+      'Exclude Closed, Done, and Removed states when states is omitted (defaults to true for assigned and created modes, false for recent_activity)',
+    ),
+  activityTypes: z
+    .array(z.enum(['visited', 'edited', 'deleted', 'restored']))
+    .optional()
+    .describe(
+      'Optional activity types to filter by in "recent_activity" mode: "visited", "edited", "deleted", or "restored"',
+    ),
+  top: z
+    .number()
+    .int()
+    .min(1)
+    .max(200)
+    .optional()
+    .default(50)
+    .describe('Maximum number of work items to return (1-200, default: 50)'),
+  skip: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .default(0)
+    .describe('Number of work items to skip for pagination (default: 0)'),
 });
 
 /**
@@ -268,6 +354,257 @@ export const GetWorkItemRevisionsSchema = z.object({
     .describe(
       'The level of detail to include in the revision response: "none", "relations", "fields", "links", or "all" (default: "none")',
     ),
+});
+
+/**
+ * Schema for fetching up to 200 work items in one request
+ */
+export const GetWorkItemsBatchSchema = z.object({
+  ids: z
+    .array(z.number().int().positive())
+    .min(1)
+    .max(200)
+    .describe(
+      'Work item IDs to fetch (1-200). Duplicates are removed and results keep the requested order.',
+    ),
+  projectId: z.string().optional().describe(projectIdDescription),
+  organizationId: z.string().optional().describe(organizationIdDescription),
+  fields: z
+    .array(z.string().trim().min(1))
+    .optional()
+    .describe(
+      'Field reference names to return (for example "System.Title"). Cannot be combined with expand other than "none".',
+    ),
+  asOf: z
+    .string()
+    .optional()
+    .describe(
+      'ISO 8601 date or date-time (UTC when no offset is given) to read work item state as of a point in time',
+    ),
+  expand: z
+    .enum(['none', 'relations', 'fields', 'links', 'all'])
+    .optional()
+    .describe(
+      'Level of detail: "none", "relations", "fields", "links", or "all". Cannot be combined with fields.',
+    ),
+  errorPolicy: z
+    .enum(['omit', 'fail'])
+    .optional()
+    .default('omit')
+    .describe(
+      'Missing or inaccessible work items: "omit" (default) skips them and lists them in missingIds, "fail" rejects the whole request.',
+    ),
+});
+
+const gitArtifactRepositoryDescription =
+  'Repository ID (GUID) or name that owns the artifact';
+
+/**
+ * Schema for finding work items linked to Git or other vstfs artifacts
+ */
+export const ListWorkItemsForArtifactSchema = z.object({
+  artifactUris: z
+    .array(z.string().trim().min(1))
+    .optional()
+    .describe(
+      'Raw artifact URIs such as "vstfs:///Git/PullRequestId/{projectGuid}%2F{repoGuid}%2F{pullRequestId}"',
+    ),
+  gitArtifacts: z
+    .array(
+      z.discriminatedUnion('kind', [
+        z.object({
+          kind: z.literal('pullRequest'),
+          repositoryId: z.string().describe(gitArtifactRepositoryDescription),
+          pullRequestId: z.number().int().positive(),
+        }),
+        z.object({
+          kind: z.literal('commit'),
+          repositoryId: z.string().describe(gitArtifactRepositoryDescription),
+          commitId: z
+            .string()
+            .describe('Full 40-character (SHA-1) commit hash'),
+        }),
+        z.object({
+          kind: z.literal('branch'),
+          repositoryId: z.string().describe(gitArtifactRepositoryDescription),
+          branchName: z
+            .string()
+            .describe('Branch name, with or without the refs/heads/ prefix'),
+        }),
+      ]),
+    )
+    .optional()
+    .describe(
+      'Structured Git artifacts. Project and repository GUIDs are resolved automatically and converted to canonical vstfs:/// URIs.',
+    ),
+  projectId: z.string().optional().describe(projectIdDescription),
+  organizationId: z.string().optional().describe(organizationIdDescription),
+  includeWorkItemDetails: z
+    .boolean()
+    .optional()
+    .default(false)
+    .describe(
+      'Fetch work item details (in batches of 200) for the linked IDs. Defaults to false.',
+    ),
+  fields: z
+    .array(z.string().trim().min(1))
+    .optional()
+    .describe(
+      'Field reference names to return when includeWorkItemDetails is true (defaults to System.Id, System.Title, System.State, System.AssignedTo)',
+    ),
+});
+
+/**
+ * Schema for reading a saved query, listing root query folders, or running a saved query
+ */
+export const GetSavedQuerySchema = z.object({
+  query: z
+    .string()
+    .optional()
+    .describe(
+      'Saved query ID (GUID) or path (for example "Shared Queries/Active Bugs"). Omit to list root query folders.',
+    ),
+  projectId: z.string().optional().describe(projectIdDescription),
+  organizationId: z.string().optional().describe(organizationIdDescription),
+  expand: z
+    .enum(['none', 'wiql', 'clauses', 'all', 'minimal'])
+    .optional()
+    .default('wiql')
+    .describe(
+      'Detail level: "none", "wiql" (default), "clauses", "all", or "minimal"',
+    ),
+  depth: z
+    .number()
+    .int()
+    .min(0)
+    .max(2)
+    .optional()
+    .default(1)
+    .describe('Levels of child queries to include (0-2, default: 1)'),
+  execute: z
+    .boolean()
+    .optional()
+    .default(false)
+    .describe(
+      'Run the saved query and return matching work items. Requires query. Defaults to false.',
+    ),
+  top: z
+    .number()
+    .int()
+    .min(1)
+    .max(200)
+    .optional()
+    .default(50)
+    .describe(
+      'Maximum work items to return when execute is true (1-200, default: 50)',
+    ),
+});
+
+/**
+ * Schema for updating up to 50 work items in one call
+ */
+export const UpdateWorkItemsBatchSchema = z.object({
+  items: z
+    .array(
+      UpdateWorkItemSchema.extend({
+        workItemId: z
+          .number()
+          .int()
+          .positive()
+          .describe('The ID of the work item to update'),
+      }),
+    )
+    .min(1)
+    .max(50)
+    .describe(
+      'Updates to apply (1-50). Each entry needs a unique workItemId and at least one field to change.',
+    ),
+  organizationId: z.string().optional().describe(organizationIdDescription),
+  continueOnError: z
+    .boolean()
+    .optional()
+    .default(true)
+    .describe(
+      'Keep updating remaining items after a failure (default: true). When false, items not yet started are skipped after the first failure.',
+    ),
+  concurrency: z
+    .number()
+    .int()
+    .min(1)
+    .max(5)
+    .optional()
+    .default(5)
+    .describe('Maximum parallel updates (1-5, default: 5)'),
+});
+
+/**
+ * Schema for editing an existing work item comment
+ */
+export const UpdateWorkItemCommentSchema = z.object({
+  workItemId: z
+    .number()
+    .int()
+    .positive()
+    .describe('The ID of the work item that owns the comment'),
+  commentId: z
+    .number()
+    .int()
+    .positive()
+    .describe('The ID of the comment to edit'),
+  text: z
+    .string()
+    .trim()
+    .min(1, 'Comment text must not be empty')
+    .describe('The new comment text (replaces the existing text)'),
+  projectId: z.string().optional().describe(projectIdDescription),
+  organizationId: z.string().optional().describe(organizationIdDescription),
+  format: z
+    .enum(['markdown', 'html'])
+    .optional()
+    .describe(
+      'Comment text format: "markdown" (requires Azure DevOps Services, api-version >= 7.1-preview.4) or "html". Omit to keep the server default.',
+    ),
+});
+
+/**
+ * Schema for adding or removing a pull request link on a work item
+ */
+export const LinkWorkItemToPullRequestSchema = z.object({
+  workItemId: z
+    .number()
+    .int()
+    .positive()
+    .describe('The ID of the work item to link or unlink'),
+  pullRequestId: z
+    .number()
+    .int()
+    .positive()
+    .describe('The ID of the pull request'),
+  repositoryId: z
+    .string()
+    .optional()
+    .describe(
+      'Repository ID (GUID) or name of the pull request repository. Required unless projectGuid and repositoryGuid are both provided.',
+    ),
+  projectId: z.string().optional().describe(projectIdDescription),
+  organizationId: z.string().optional().describe(organizationIdDescription),
+  projectGuid: z
+    .string()
+    .optional()
+    .describe(
+      'Pre-resolved project GUID. Provide together with repositoryGuid to skip the repository lookup.',
+    ),
+  repositoryGuid: z
+    .string()
+    .optional()
+    .describe(
+      'Pre-resolved repository GUID. Provide together with projectGuid to skip the repository lookup.',
+    ),
+  action: z
+    .enum(['add', 'remove'])
+    .optional()
+    .default('add')
+    .describe('"add" (default) links the pull request, "remove" unlinks it'),
 });
 
 export {

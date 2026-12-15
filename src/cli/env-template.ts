@@ -121,7 +121,7 @@ export const SELF_DOCUMENTING_ENV_SPECS: readonly EnvOptionSpec[] = [
     defaultValue: 'false',
     section: 'Tool Filtering and Security',
     commentLines: [
-      'Set to true for fail-closed read-only mode (exposes 51 read-only tools and blocks',
+      'Set to true for fail-closed read-only mode (exposes 68 read-only tools and blocks',
       'get_work_item_attachment because it writes downloaded files to local disk).',
     ],
   },
@@ -132,6 +132,15 @@ export const SELF_DOCUMENTING_ENV_SPECS: readonly EnvOptionSpec[] = [
     commentLines: [
       'Wraps untrusted tool output in per-call 128-bit nonce delimiters against prompt injection.',
       'Keep true unless a trusted local client cannot parse Spotlighting wrappers.',
+    ],
+  },
+  {
+    key: 'AZURE_DEVOPS_DYNAMIC_WORK_ITEM_SCHEMAS',
+    defaultValue: 'true',
+    section: 'Tool Filtering and Security',
+    commentLines: [
+      'Synthesizes process-aware work item outputSchema fields in tools/list when a project is known.',
+      'Set to false for air-gapped or zero-network-call tools/list startup.',
     ],
   },
 

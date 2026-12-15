@@ -498,6 +498,7 @@ describe('Tier 1 — Area 1: Platform Modernization & Shared Ledger (F1, F2, F3,
         AZURE_DEVOPS_AUTH_METHOD: 'pat',
         AZURE_DEVOPS_PAT: 'test-pat-12345',
         AZURE_DEVOPS_DEFAULT_PROJECT: 'DemoProject',
+        AZURE_DEVOPS_DYNAMIC_WORK_ITEM_SCHEMAS: 'false',
       },
     });
     addCleanup(() => client.close());
@@ -528,9 +529,10 @@ describe('Tier 1 — Area 1: Platform Modernization & Shared Ledger (F1, F2, F3,
       rootPkgCfg && typeof rootPkgCfg === 'object',
       'Expected .github/release-please-config.json packages["."]',
     );
+    // Fork: releases publish the fork package (see AGENTS.md).
     assert.equal(
       rootPkgCfg['package-name'],
-      '@tiberriver256/mcp-server-azure-devops',
+      '@fred-shark/mcp-server-azure-devops',
     );
     assert.equal(rootPkgCfg['release-type'], 'node');
     assert.equal(rootPkgCfg['bump-minor-pre-major'], true);

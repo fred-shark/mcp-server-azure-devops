@@ -1,4 +1,11 @@
-import type { WebApi } from 'azure-devops-node-api';
+import { WebApi } from 'azure-devops-node-api';
+import type { IRequestHandler } from 'azure-devops-node-api/interfaces/common/VsoBaseInterfaces.js';
+import type {
+  IHttpClient,
+  IHttpClientResponse,
+  IRequestInfo,
+} from 'typed-rest-client/Interfaces.js';
+import type * as http from 'http';
 import type { AzureDevOpsConfig } from '../types/config.ts';
 import {
   AuthenticationMethod,
@@ -21,7 +28,10 @@ import type {
   HttpRequestOptions,
   HttpResponse,
 } from '../http/http-client.ts';
-import { AzureDevOpsValidationError } from '../errors/index.ts';
+import {
+  AzureDevOpsError,
+  AzureDevOpsValidationError,
+} from '../errors/index.ts';
 import type { EventEngine } from '../events/event-engine.ts';
 import { logInfo } from '../logging.ts';
 
@@ -42,8 +52,117 @@ export interface ResolvedAzureDevOpsConfig {
   readonly disabledTools?: readonly string[];
   readonly readOnly: boolean;
   readonly spotlighting: boolean;
+  readonly dynamicWorkItemSchemas?: boolean;
   readonly eventPollIntervalMs?: number;
   readonly eventBufferSize?: number;
+  readonly transport?: 'stdio' | 'http';
+  readonly supportsTasks?: boolean;
+}
+
+export interface DetectedGitRemoteInfo {
+  readonly orgUrl: string;
+  readonly project?: string;
+  readonly repository?: string;
+  readonly isCloud: boolean;
+}
+
+export type ReportProgressFn = (
+  progress: number,
+  total?: number,
+  message?: string,
+) => Promise<void>;
+
+export interface ToolExecutionOptions {
+  readonly signal?: AbortSignal;
+  readonly reportProgress?: ReportProgressFn;
+  readonly inferredProject?: string;
+}
+
+/**
+ * Throw a cancellation error when the caller's AbortSignal has aborted.
+ */
+export function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new AzureDevOpsError('Operation cancelled by client');
+  }
+}
+
+/**
+ * Request handler that checks an AbortSignal before each SDK HTTP request and
+ * then delegates to the session's authentication handler.
+ */
+class SignalGuardRequestHandler implements IRequestHandler {
+  private readonly inner: IRequestHandler;
+  private readonly signal: AbortSignal;
+
+  constructor(inner: IRequestHandler, signal: AbortSignal) {
+    this.inner = inner;
+    this.signal = signal;
+  }
+
+  prepareRequest(options: http.RequestOptions): void {
+    throwIfAborted(this.signal);
+    this.inner.prepareRequest(options);
+  }
+
+  canHandleAuthentication(response: IHttpClientResponse): boolean {
+    return this.inner.canHandleAuthentication(response);
+  }
+
+  handleAuthentication(
+    httpClient: IHttpClient,
+    requestInfo: IRequestInfo,
+    objs: unknown,
+  ): Promise<IHttpClientResponse> {
+    throwIfAborted(this.signal);
+    return this.inner.handleAuthentication(httpClient, requestInfo, objs);
+  }
+}
+
+/**
+ * Return a view of `webApi` whose SDK clients (from `getWorkItemTrackingApi()`
+ * and the other `get*Api()` methods) check the signal before each HTTP
+ * request. A tool that reads and then writes therefore does not send the
+ * write after the client cancels the request or MCP task. A request already
+ * in flight still completes.
+ *
+ * The listed `get*Api()` methods run on `webApi` itself with the guard
+ * handler, so the view shares the cached resource areas of the session
+ * connection. The view itself uses the guard as its `authHandler`, so its
+ * other methods are guarded too.
+ */
+export function guardWebApiWithSignal(
+  webApi: WebApi,
+  signal: AbortSignal,
+): WebApi {
+  const guard = new SignalGuardRequestHandler(webApi.authHandler, signal);
+  const guardHandlers = [guard];
+  const guarded = new WebApi(webApi.serverUrl, guard, webApi.options);
+  guarded.getBuildApi = (serverUrl, handlers) =>
+    webApi.getBuildApi(serverUrl, handlers ?? guardHandlers);
+  guarded.getCoreApi = (serverUrl, handlers) =>
+    webApi.getCoreApi(serverUrl, handlers ?? guardHandlers);
+  guarded.getFileContainerApi = (serverUrl, handlers) =>
+    webApi.getFileContainerApi(serverUrl, handlers ?? guardHandlers);
+  guarded.getGitApi = (serverUrl, handlers) =>
+    webApi.getGitApi(serverUrl, handlers ?? guardHandlers);
+  guarded.getLocationsApi = (serverUrl, handlers) =>
+    webApi.getLocationsApi(serverUrl, handlers ?? guardHandlers);
+  guarded.getPipelinesApi = (serverUrl, handlers) =>
+    webApi.getPipelinesApi(serverUrl, handlers ?? guardHandlers);
+  guarded.getPolicyApi = (serverUrl, handlers) =>
+    webApi.getPolicyApi(serverUrl, handlers ?? guardHandlers);
+  guarded.getTestApi = (serverUrl, handlers) =>
+    webApi.getTestApi(serverUrl, handlers ?? guardHandlers);
+  guarded.getTestPlanApi = (serverUrl, handlers) =>
+    webApi.getTestPlanApi(serverUrl, handlers ?? guardHandlers);
+  guarded.getWikiApi = (serverUrl, handlers) =>
+    webApi.getWikiApi(serverUrl, handlers ?? guardHandlers);
+  guarded.getWorkApi = (serverUrl, handlers) =>
+    webApi.getWorkApi(serverUrl, handlers ?? guardHandlers);
+  guarded.getWorkItemTrackingApi = (serverUrl, handlers) =>
+    webApi.getWorkItemTrackingApi(serverUrl, handlers ?? guardHandlers);
+  return guarded;
 }
 
 /**
@@ -60,6 +179,9 @@ export interface ToolContext {
   readonly baseUrls: AzureDevOpsBaseUrls;
   readonly http: HttpClient;
   readonly eventEngine?: EventEngine;
+  readonly sessionCache?: Map<string, unknown>;
+  readonly signal?: AbortSignal;
+  readonly reportProgress?: ReportProgressFn;
 
   /**
    * Return a cached, authenticated `WebApi` instance for the configured org
@@ -143,12 +265,15 @@ export function resolveAzureDevOpsConfig(
     disabledTools: config.disabledTools ? [...config.disabledTools] : undefined,
     readOnly: config.readOnly === true,
     spotlighting: config.spotlighting !== false,
+    dynamicWorkItemSchemas: config.dynamicWorkItemSchemas !== false,
     ...(config.eventPollIntervalMs !== undefined
       ? { eventPollIntervalMs: config.eventPollIntervalMs }
       : {}),
     ...(config.eventBufferSize !== undefined
       ? { eventBufferSize: config.eventBufferSize }
       : {}),
+    transport: config.transport ?? 'stdio',
+    supportsTasks: config.supportsTasks !== false,
   };
 }
 
@@ -157,6 +282,7 @@ export interface CreateSessionOptions {
   authProvider?: AuthProvider;
   eventEngine?: EventEngine;
   sessionId?: string;
+  detectGitRemote?: (cwd: string) => DetectedGitRemoteInfo | undefined;
   webApiFactory?: (
     organizationUrl: string,
     provider: AuthProvider,
@@ -313,17 +439,66 @@ export function createAzureDevOpsSession(
     return resolved;
   };
 
+  // Session-scoped metadata cache (e.g. parsed work item form layouts)
+  const sessionCache = new Map<string, unknown>();
+
   return {
     config,
     baseUrls,
     http,
     ...(deps.eventEngine ? { eventEngine: deps.eventEngine } : {}),
+    sessionCache,
     getWebApi,
     getAuthHeader,
     requestAzureDevOps,
     resolveBaseUrls,
     resolveProjectId,
     resolveOptionalProjectId,
+  };
+}
+
+/**
+ * Bind per-request cancellation and progress callbacks onto a shared session
+ * `ToolContext` without mutating the base session.
+ */
+export function withToolExecutionContext(
+  base: ToolContext,
+  execution: ToolExecutionOptions,
+): ToolContext {
+  const inferredProject = execution.inferredProject?.trim() || undefined;
+  if (!execution.signal && !execution.reportProgress && !inferredProject) {
+    return base;
+  }
+  const signal = execution.signal;
+  const projectResolvers = inferredProject
+    ? {
+        resolveOptionalProjectId: (
+          explicitProjectId?: string,
+        ): string | undefined =>
+          base.resolveOptionalProjectId(explicitProjectId) ?? inferredProject,
+        resolveProjectId: (explicitProjectId?: string): string =>
+          base.resolveOptionalProjectId(explicitProjectId) ?? inferredProject,
+      }
+    : {};
+  return {
+    ...base,
+    ...(signal
+      ? {
+          signal,
+          getWebApi: async (organizationId?: string) =>
+            guardWebApiWithSignal(await base.getWebApi(organizationId), signal),
+        }
+      : {}),
+    ...(execution.reportProgress
+      ? { reportProgress: execution.reportProgress }
+      : {}),
+    ...projectResolvers,
+    requestAzureDevOps: <T = unknown>(
+      options: HttpRequestOptions & { context: string },
+    ) =>
+      base.requestAzureDevOps<T>(
+        signal ? { ...options, signal: options.signal ?? signal } : options,
+      ),
   };
 }
 
@@ -354,6 +529,9 @@ export function createSessionFromEnv(
       personalAccessToken,
       defaultProject,
       apiVersion,
+      ...(overrides.dynamicWorkItemSchemas !== undefined
+        ? { dynamicWorkItemSchemas: overrides.dynamicWorkItemSchemas }
+        : {}),
     },
     deps,
   );

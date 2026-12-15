@@ -191,11 +191,12 @@ Run `npm run commit` after staging files to use the guided commit prompt.
 
 ## Release Process
 
-This repository uses [Release Please](https://github.com/googleapis/release-please) (configured in `.github/release-please-config.json`) and npm Trusted Publishers via OpenID Connect (OIDC) for automated releases:
+This repository uses [Release Please](https://github.com/googleapis/release-please) (configured in `.github/release-please-config.json`) and npm Trusted Publishers via OpenID Connect (OIDC) for releases. In this fork, the workflow runs only on manual dispatch (`workflow_dispatch`), so pushes to `main` do not start it:
 
 1. Push Conventional Commits to `main`.
-2. Wait for Release Please to open or update the release pull request.
-3. Merge the release pull request to update `package.json` and `CHANGELOG.md`, create a tag, and publish to npm.
+2. Run the Release Please workflow manually to open or update the release pull request.
+3. Merge the release pull request to update `package.json` and `CHANGELOG.md`.
+4. Run the Release Please workflow manually again to create the tag and publish to npm.
 
 Before `1.0.0`, `fix:` and `feat:` commits bump patch, while `!` bumps minor. Starting at `1.0.0`, `feat:` bumps minor and `!` bumps major.
 

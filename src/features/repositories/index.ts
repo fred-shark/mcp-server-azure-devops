@@ -1,4 +1,5 @@
 export * from './schemas.ts';
+export * from './output-schemas.ts';
 export * from './types.ts';
 export { getRepository } from './get-repository/feature.ts';
 export { getRepositoryDetails } from './get-repository-details/feature.ts';
@@ -21,8 +22,13 @@ export {
   normalizeBranchFilter,
   isLegacyRefsApiVersion,
 } from './list-branches/feature.ts';
+export { listMyBranches } from './list-my-branches/feature.ts';
 
-import { defineTool } from '../../shared/registry/tool-registry.ts';
+import {
+  defineTool,
+  jsonToolResult,
+  textToolResult,
+} from '../../shared/registry/tool-registry.ts';
 import type { FeatureModule } from '../../shared/registry/tool-registry.ts';
 import { gitVersionTypeMapper } from '../../shared/enums/index.ts';
 import {
@@ -35,8 +41,22 @@ import {
   GetRepositoryTreeSchema,
   ListBranchesSchema,
   ListCommitsSchema,
+  ListMyBranchesOutputSchema,
+  ListMyBranchesSchema,
   ListRepositoriesSchema,
 } from './schemas.ts';
+import {
+  CreateBranchOutputSchema,
+  CreateCommitOutputSchema,
+  GetAllRepositoriesTreeOutputSchema,
+  GetFileContentOutputSchema,
+  GetRepositoryDetailsOutputSchema,
+  GetRepositoryOutputSchema,
+  GetRepositoryTreeOutputSchema,
+  ListBranchesOutputSchema,
+  ListCommitsOutputSchema,
+  ListRepositoriesOutputSchema,
+} from './output-schemas.ts';
 import { getRepository } from './get-repository/feature.ts';
 import { getRepositoryDetails } from './get-repository-details/feature.ts';
 import { listRepositories } from './list-repositories/feature.ts';
@@ -50,6 +70,7 @@ import { createBranch } from './create-branch/feature.ts';
 import { createCommit } from './create-commit/feature.ts';
 import { listCommits } from './list-commits/feature.ts';
 import { listBranches } from './list-branches/feature.ts';
+import { listMyBranches } from './list-my-branches/feature.ts';
 
 export const repositoriesFeature: FeatureModule = {
   toolset: 'repositories',
@@ -59,6 +80,7 @@ export const repositoriesFeature: FeatureModule = {
       description:
         'Get core metadata for a specific repository (use get_repository_details for branch statistics and refs)',
       schema: GetRepositorySchema,
+      outputSchema: GetRepositoryOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi(args.organizationId);
@@ -74,6 +96,7 @@ export const repositoriesFeature: FeatureModule = {
       description:
         'Get detailed information about a repository including statistics and refs',
       schema: GetRepositoryDetailsSchema,
+      outputSchema: GetRepositoryDetailsOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi(args.organizationId);
@@ -91,19 +114,22 @@ export const repositoriesFeature: FeatureModule = {
       name: 'list_repositories',
       description: 'List repositories in a project',
       schema: ListRepositoriesSchema,
+      outputSchema: ListRepositoriesOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi(args.organizationId);
-        return await listRepositories(connection, {
+        const result = await listRepositories(connection, {
           ...args,
           projectId: ctx.resolveProjectId(args.projectId),
         });
+        return jsonToolResult({ items: result, count: result.length }, result);
       },
     }),
     defineTool({
       name: 'get_file_content',
       description: 'Get content of a file or directory from a repository',
       schema: GetFileContentSchema,
+      outputSchema: GetFileContentOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi(args.organizationId);
@@ -128,23 +154,34 @@ export const repositoriesFeature: FeatureModule = {
       description:
         'Display a hierarchical tree view of files and directories across multiple Azure DevOps repositories within a project, based on their default branches',
       schema: GetAllRepositoriesTreeSchema,
+      outputSchema: GetAllRepositoriesTreeOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi(args.organizationId);
-        const result = await getAllRepositoriesTree(connection, {
-          ...args,
-          projectId: ctx.resolveProjectId(args.projectId),
-          organizationId:
-            args.organizationId ??
-            ctx.baseUrls.organization ??
-            ctx.baseUrls.collection ??
-            '',
-        });
+        const result = await getAllRepositoriesTree(
+          connection,
+          {
+            ...args,
+            projectId: ctx.resolveProjectId(args.projectId),
+            organizationId:
+              args.organizationId ??
+              ctx.baseUrls.organization ??
+              ctx.baseUrls.collection ??
+              '',
+          },
+          ctx.signal || ctx.reportProgress
+            ? { signal: ctx.signal, reportProgress: ctx.reportProgress }
+            : undefined,
+        );
 
         const sections = result.repositories.map((repo) =>
           formatRepositoryTree(repo.name, repo.tree, repo.stats, repo.error),
         );
-        return sections.length > 0 ? `${sections.join('\n')}\n` : '';
+        const text = sections.length > 0 ? `${sections.join('\n')}\n` : '';
+        return textToolResult(
+          { repositories: result.repositories, text },
+          text,
+        );
       },
     }),
     defineTool({
@@ -152,6 +189,7 @@ export const repositoriesFeature: FeatureModule = {
       description:
         'Display a hierarchical tree view of files and directories within a single repository starting from an optional path',
       schema: GetRepositoryTreeSchema,
+      outputSchema: GetRepositoryTreeOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi(args.organizationId);
@@ -165,6 +203,7 @@ export const repositoriesFeature: FeatureModule = {
       name: 'create_branch',
       description: 'Create a new branch from an existing one',
       schema: CreateBranchSchema,
+      outputSchema: CreateBranchOutputSchema,
       readOnly: false,
       destructive: false,
       idempotent: false,
@@ -174,7 +213,16 @@ export const repositoriesFeature: FeatureModule = {
           ...args,
           projectId: ctx.resolveProjectId(args.projectId),
         });
-        return 'Branch created successfully';
+        const message = 'Branch created successfully';
+        return textToolResult(
+          {
+            created: true,
+            message,
+            branchName: args.newBranch,
+            sourceBranch: args.sourceBranch,
+          },
+          message,
+        );
       },
     }),
     defineTool({
@@ -184,6 +232,7 @@ export const repositoriesFeature: FeatureModule = {
         'Prefer search/replace (`path`, `search`, `replace`) for targeted edits. Use unified git `patch` with numbered `@@ -old,len +new,len @@` hunks (and `/dev/null` headers) for file additions, deletions, or multi-hunk diffs.',
       ].join(' '),
       schema: CreateCommitSchema,
+      outputSchema: CreateCommitOutputSchema,
       readOnly: false,
       destructive: true,
       idempotent: false,
@@ -193,7 +242,15 @@ export const repositoriesFeature: FeatureModule = {
           ...args,
           projectId: ctx.resolveProjectId(args.projectId),
         });
-        return 'Commit created successfully';
+        const message = 'Commit created successfully';
+        return textToolResult(
+          {
+            created: true,
+            message,
+            branchName: args.branchName,
+          },
+          message,
+        );
       },
     }),
     defineTool({
@@ -201,6 +258,7 @@ export const repositoriesFeature: FeatureModule = {
       description:
         'List recent commits on a branch including file-level diff content for each commit',
       schema: ListCommitsSchema,
+      outputSchema: ListCommitsOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi(args.organizationId);
@@ -215,6 +273,7 @@ export const repositoriesFeature: FeatureModule = {
       description:
         'List branches in a Git repository with optional prefix/substring filters, includeMyBranches, commit statuses, continuation-token pagination, and ahead/behind branch statistics',
       schema: ListBranchesSchema,
+      outputSchema: ListBranchesOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi(args.organizationId);
@@ -222,6 +281,35 @@ export const repositoriesFeature: FeatureModule = {
           ...args,
           projectId: ctx.resolveProjectId(args.projectId),
         });
+      },
+    }),
+    defineTool({
+      name: 'list_my_branches',
+      description:
+        'List branches created by the authenticated caller in one repository or across bounded project repositories',
+      schema: ListMyBranchesSchema,
+      outputSchema: ListMyBranchesOutputSchema,
+      readOnly: true,
+      openWorld: false,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        const result = await listMyBranches(
+          connection,
+          {
+            projectId: ctx.resolveProjectId(args.projectId),
+            repositoryId: args.repositoryId,
+            filter: args.filter,
+            filterContains: args.filterContains,
+            includeStatuses: args.includeStatuses,
+            includeStats: args.includeStats,
+            top: args.top,
+            maxRepositories: args.maxRepositories,
+          },
+          ctx.signal || ctx.reportProgress
+            ? { signal: ctx.signal, reportProgress: ctx.reportProgress }
+            : undefined,
+        );
+        return jsonToolResult({ ...result });
       },
     }),
   ],

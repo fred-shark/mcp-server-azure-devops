@@ -100,6 +100,11 @@ void describe('PAT scope resolver (pure core)', () => {
     const workOnly = resolveRequiredPatScopes(['work'], false);
     assert.deepEqual(
       workOnly.map((s) => s.scope),
+      ['Work Items (Read & Write)', 'Identity (Read)'],
+    );
+    const workReadOnly = resolveRequiredPatScopes(['work'], true);
+    assert.deepEqual(
+      workReadOnly.map((s) => s.scope),
       ['Work Items (Read)'],
     );
   });
@@ -112,6 +117,7 @@ void describe('PAT scope resolver (pure core)', () => {
         'Code (Read)',
         'Work Items (Read & Write)',
         'Project and Team (Read)',
+        'Identity (Read)',
         'User Profile (Read)',
         'Wiki (Read)',
       ],
@@ -123,6 +129,59 @@ void describe('PAT scope resolver (pure core)', () => {
       'work-items',
       'search',
       'work',
+    ]);
+  });
+
+  void it('requires Code (Read) for work-items in read-only and read-write modes (PR links and artifact lookups)', () => {
+    const readOnly = resolveRequiredPatScopes(['work-items'], true);
+    assert.deepEqual(
+      readOnly.map((s) => s.scope),
+      ['Code (Read)', 'Work Items (Read)'],
+    );
+    assert.ok(readOnly.every((s) => s.access === 'read'));
+    assert.deepEqual(readOnly.find((s) => s.area === 'code')?.toolsets, [
+      'work-items',
+    ]);
+
+    const readWrite = resolveRequiredPatScopes(['work-items'], false);
+    assert.deepEqual(
+      readWrite.map((s) => s.scope),
+      ['Code (Read)', 'Work Items (Read & Write)'],
+    );
+    assert.equal(readWrite.find((s) => s.area === 'code')?.access, 'read');
+
+    const merged = resolveRequiredPatScopes(
+      ['work-items', 'repositories'],
+      false,
+    );
+    const code = merged.filter((s) => s.area === 'code');
+    assert.equal(code.length, 1);
+    assert.equal(code[0]?.scope, 'Code (Read & Write)');
+    assert.deepEqual(code[0]?.toolsets, ['work-items', 'repositories']);
+
+    const guidance = formatPatScopeGuidance(
+      'https://dev.azure.com/contoso',
+      ['work-items'],
+      true,
+    );
+    assert.ok(guidance.some((l) => l.includes('Code (Read)')));
+  });
+
+  void it('requires Code (Read) for pipelines only in writable mode (create_pipeline repo lookup)', () => {
+    const readOnly = resolveRequiredPatScopes(['pipelines'], true);
+    assert.deepEqual(
+      readOnly.map((s) => s.scope),
+      ['Build (Read)', 'Test Management (Read)'],
+    );
+
+    const readWrite = resolveRequiredPatScopes(['pipelines'], false);
+    assert.deepEqual(
+      readWrite.map((s) => s.scope),
+      ['Code (Read)', 'Build (Read & Execute)', 'Test Management (Read)'],
+    );
+    assert.equal(readWrite.find((s) => s.area === 'code')?.access, 'read');
+    assert.deepEqual(readWrite.find((s) => s.area === 'code')?.toolsets, [
+      'pipelines',
     ]);
   });
 

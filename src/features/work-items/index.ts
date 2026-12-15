@@ -401,7 +401,7 @@ export const workItemsFeature: FeatureModule = {
           expand: args.expand,
           errorPolicy: args.errorPolicy,
         });
-        return jsonToolResult({ ...result }, result.items);
+        return jsonToolResult({ ...result });
       },
     }),
     defineTool({

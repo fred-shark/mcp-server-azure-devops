@@ -234,6 +234,12 @@ export function isMcpToolResult(value: unknown): value is McpToolResult {
 }
 
 /**
+ * The value that `jsonToolResult` serialized into `content[0].text`, kept
+ * outside the result object so it never reaches the MCP wire.
+ */
+const jsonToolPayloads = new WeakMap<McpToolResult, unknown>();
+
+/**
  * Construct a spec-compliant MCP tool result carrying both an object-rooted
  * `structuredContent` payload and a backwards-compatible pretty-printed JSON
  * `content[0].text` block. Pass `textPayload` when `content[0].text` must
@@ -248,10 +254,21 @@ export function jsonToolResult(
   const textSource =
     textPayload !== undefined ? textPayload : structuredContent;
   const text = JSON.stringify(textSource, null, 2) ?? '';
-  return {
+  const result: McpToolResult = {
     content: [{ type: 'text', text }],
     structuredContent,
   };
+  jsonToolPayloads.set(result, textSource);
+  return result;
+}
+
+/**
+ * Return the unserialized JSON payload of a `jsonToolResult` value, or
+ * `undefined` for other results. The CLI uses it to print the data with its
+ * own `--output` and `--quiet` formatting instead of the pre-indented text.
+ */
+export function getJsonToolPayload(result: McpToolResult): unknown {
+  return jsonToolPayloads.get(result);
 }
 
 /**

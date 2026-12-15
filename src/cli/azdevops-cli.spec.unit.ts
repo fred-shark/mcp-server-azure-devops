@@ -12,7 +12,11 @@ import {
   resolveCliTools,
 } from '../shared/cli-utils/tool-loader.ts';
 import type { CliToolDefinition } from '../shared/cli-utils/tool-loader.ts';
-import { defineTool } from '../shared/registry/tool-registry.ts';
+import {
+  defineTool,
+  jsonToolResult,
+  textToolResult,
+} from '../shared/registry/tool-registry.ts';
 import { createCommand, executeTool, toToolArgs } from './commander.ts';
 import { formatOutput } from './output-formatter.ts';
 import { buildProgram, findConfigArg, loadCliEnvFile } from './program.ts';
@@ -369,6 +373,38 @@ void describe('azdevops-cli execution', () => {
         {},
       ),
       /boom/,
+    );
+  });
+
+  void it('returns the data of JSON tool results, not their indented text', async () => {
+    const projects = [{ id: 'p1', name: 'One' }];
+    const listResult = await executeTool(
+      fakeTool(jsonToolResult({ items: projects, count: 1 }, projects)),
+      ctx,
+      {},
+    );
+    assert.deepEqual(listResult, projects);
+    assert.equal(
+      formatOutput(listResult, 'json', true),
+      JSON.stringify(projects),
+    );
+
+    const batch = { items: [], count: 0, requestedCount: 1, missingIds: [7] };
+    assert.deepEqual(
+      await executeTool(fakeTool(jsonToolResult({ ...batch })), ctx, {}),
+      batch,
+    );
+  });
+
+  void it('keeps the raw text of text tool results', async () => {
+    const markdown = '# Page\n\n{"not": "json"}';
+    assert.equal(
+      await executeTool(
+        fakeTool(textToolResult({ path: '/Page' }, markdown)),
+        ctx,
+        {},
+      ),
+      markdown,
     );
   });
 

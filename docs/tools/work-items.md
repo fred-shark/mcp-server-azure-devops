@@ -634,7 +634,7 @@ Get up to 200 work items by ID in one request. The result keeps the requested or
 
 **Response**
 
-Returns `{ items, count, requestedCount, missingIds }` in `structuredContent` and in the JSON text. The `content[0].text` value contains only the `items` array. `requestedCount` is the number of distinct IDs that the tool requested.
+Returns `{ items, count, requestedCount, missingIds }` in `structuredContent` and in the JSON text of `content[0].text`. `requestedCount` is the number of distinct IDs that the tool requested.
 
 **Error Cases**
 

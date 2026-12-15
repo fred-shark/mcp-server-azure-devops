@@ -430,7 +430,7 @@ Returns `{ workItem, suiteAssignment? }`, where `workItem` is the created Test C
 
 Replace or append `Microsoft.VSTS.TCM.Steps` XML and optional fields on an existing Test Case work item.
 
-- **Access**: Write (`readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`)
+- **Access**: Write (`readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`, `openWorldHint: false`)
 - **Compatibility**: Azure DevOps Services and Azure DevOps Server 2019–2022
 
 **Parameters**

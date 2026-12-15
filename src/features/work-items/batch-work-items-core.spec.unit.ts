@@ -521,6 +521,17 @@ void describe('describeBatchError', () => {
     assert.equal(describeBatchError(null), 'null');
     assert.equal(describeBatchError(undefined), 'undefined');
   });
+
+  void it('redacts credentials from error messages', () => {
+    const message = describeBatchError(
+      new Error(
+        'Request failed: Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123 at https://user:pat@ado.corp/tfs',
+      ),
+    );
+    assert.ok(!message.includes('abcdefghijklmnopqrstuvwxyz0123'));
+    assert.ok(!message.includes('user:pat'));
+    assert.match(message, /\[REDACTED\]/);
+  });
 });
 
 void describe('summarizeBatchUpdate', () => {

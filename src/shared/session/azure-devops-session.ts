@@ -80,6 +80,61 @@ export function throwIfAborted(signal?: AbortSignal): void {
   }
 }
 
+const SDK_CLIENT_GETTER = /^get[A-Z][A-Za-z]*Api$/;
+
+/**
+ * Wrap an SDK client so that each method call first checks the signal.
+ * Methods run with the real client as `this`, so calls inside the SDK skip
+ * the check and only calls made by tool code are guarded.
+ */
+function guardSdkClient<T extends object>(client: T, signal: AbortSignal): T {
+  return new Proxy(client, {
+    get(target, prop) {
+      const value: unknown = Reflect.get(target, prop, target);
+      if (typeof value !== 'function') {
+        return value;
+      }
+      return (...args: unknown[]): unknown => {
+        throwIfAborted(signal);
+        return Reflect.apply(value, target, args);
+      };
+    },
+  });
+}
+
+/**
+ * Wrap a `WebApi` so that every SDK client it returns (from
+ * `getWorkItemTrackingApi()` and the other `get*Api()` methods) checks the
+ * signal before each call.
+ * A tool that reads and then writes therefore does not send the write after
+ * the client cancels the request or MCP task. A request already in flight
+ * still completes.
+ */
+export function guardWebApiWithSignal(
+  webApi: WebApi,
+  signal: AbortSignal,
+): WebApi {
+  return new Proxy(webApi, {
+    get(target, prop) {
+      const value: unknown = Reflect.get(target, prop, target);
+      if (typeof value !== 'function') {
+        return value;
+      }
+      if (typeof prop === 'string' && SDK_CLIENT_GETTER.test(prop)) {
+        return async (...args: unknown[]): Promise<unknown> => {
+          throwIfAborted(signal);
+          const client: unknown = await Reflect.apply(value, target, args);
+          return typeof client === 'object' && client !== null
+            ? guardSdkClient(client, signal)
+            : client;
+        };
+      }
+      return (...args: unknown[]): unknown =>
+        Reflect.apply(value, target, args);
+    },
+  });
+}
+
 /**
  * Deep session seam passed to all tool handlers and resource handlers.
  *
@@ -397,7 +452,13 @@ export function withToolExecutionContext(
     : {};
   return {
     ...base,
-    ...(signal ? { signal } : {}),
+    ...(signal
+      ? {
+          signal,
+          getWebApi: async (organizationId?: string) =>
+            guardWebApiWithSignal(await base.getWebApi(organizationId), signal),
+        }
+      : {}),
     ...(execution.reportProgress
       ? { reportProgress: execution.reportProgress }
       : {}),

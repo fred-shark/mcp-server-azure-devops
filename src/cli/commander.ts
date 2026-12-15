@@ -1,5 +1,8 @@
 import { Command, Option } from 'commander';
-import { isMcpToolResult } from '../shared/registry/tool-registry.ts';
+import {
+  getJsonToolPayload,
+  isMcpToolResult,
+} from '../shared/registry/tool-registry.ts';
 import type { ToolContext } from '../shared/session/azure-devops-session.ts';
 import type { CliToolDefinition } from '../shared/cli-utils/tool-loader.ts';
 import { schemaToCliOptions } from './zod-parser.ts';
@@ -110,7 +113,8 @@ export function toToolArgs(
  * Execute a tool and return the handler's value before MCP serialization,
  * so the CLI prints text results (such as wiki page content) unchanged and
  * serializes object results only once, with the chosen `--output` format.
- * A handler that returns an MCP result yields its text.
+ * A handler that returns a `jsonToolResult` yields its unserialized JSON
+ * payload. Any other MCP result yields its text.
  */
 export async function executeTool(
   tool: CliToolDefinition,
@@ -125,5 +129,6 @@ export async function executeTool(
   if (value.isError) {
     throw new CliToolError(text);
   }
-  return text;
+  const payload = getJsonToolPayload(value);
+  return payload !== undefined ? payload : text;
 }

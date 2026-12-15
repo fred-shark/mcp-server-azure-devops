@@ -201,8 +201,10 @@ export const testPlansFeature: FeatureModule = {
       schema: UpdateTestCaseStepsSchema,
       outputSchema: UpdateTestCaseStepsOutputSchema,
       readOnly: false,
-      destructive: false,
-      idempotent: true,
+      // `replace` overwrites the existing steps, and a repeated `append`
+      // adds the same steps again.
+      destructive: true,
+      idempotent: false,
       openWorld: false,
       handler: async (ctx, args) => {
         const result = await updateTestCaseSteps(await ctx.getWebApi(), {

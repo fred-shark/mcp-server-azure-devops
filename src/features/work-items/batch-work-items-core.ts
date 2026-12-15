@@ -1,4 +1,7 @@
-import { AzureDevOpsValidationError } from '../../shared/errors/azure-devops-errors.ts';
+import {
+  AzureDevOpsValidationError,
+  redactSecrets,
+} from '../../shared/errors/azure-devops-errors.ts';
 import type { UpdateWorkItemOptions } from './types.ts';
 import { buildUpdatePatchDocument } from './work-item-patch-core.ts';
 
@@ -273,8 +276,12 @@ export interface BatchUpdateSummary<W> {
   readonly results: BatchUpdateItemResult<W>[];
 }
 
+/**
+ * Describe a per-item batch failure. Each message goes into the tool result,
+ * not through the error path that redacts secrets, so redact it here.
+ */
 export function describeBatchError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return redactSecrets(error instanceof Error ? error.message : String(error));
 }
 
 export function summarizeBatchUpdate<W>(

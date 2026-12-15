@@ -242,8 +242,8 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
         idempotentHint: true,
       },
       update_test_case_steps: {
-        destructiveHint: false,
-        idempotentHint: true,
+        destructiveHint: true,
+        idempotentHint: false,
       },
       add_test_cases_to_suite: {
         destructiveHint: false,

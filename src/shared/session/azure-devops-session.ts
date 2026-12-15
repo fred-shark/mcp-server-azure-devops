@@ -1,4 +1,11 @@
 import type { WebApi } from 'azure-devops-node-api';
+import type { IRequestHandler } from 'azure-devops-node-api/interfaces/common/VsoBaseInterfaces.js';
+import type {
+  IHttpClient,
+  IHttpClientResponse,
+  IRequestInfo,
+} from 'typed-rest-client/Interfaces.js';
+import type * as http from 'http';
 import type { AzureDevOpsConfig } from '../types/config.ts';
 import {
   AuthenticationMethod,
@@ -80,59 +87,83 @@ export function throwIfAborted(signal?: AbortSignal): void {
   }
 }
 
-const SDK_CLIENT_GETTER = /^get[A-Z][A-Za-z]*Api$/;
-
 /**
- * Wrap an SDK client so that each method call first checks the signal.
- * Methods run with the real client as `this`, so calls inside the SDK skip
- * the check and only calls made by tool code are guarded.
+ * Request handler that checks an AbortSignal before each SDK HTTP request and
+ * then delegates to the session's authentication handler.
  */
-function guardSdkClient<T extends object>(client: T, signal: AbortSignal): T {
-  return new Proxy(client, {
-    get(target, prop) {
-      const value: unknown = Reflect.get(target, prop, target);
-      if (typeof value !== 'function') {
-        return value;
-      }
-      return (...args: unknown[]): unknown => {
-        throwIfAborted(signal);
-        return Reflect.apply(value, target, args);
-      };
-    },
-  });
+class SignalGuardRequestHandler implements IRequestHandler {
+  private readonly inner: IRequestHandler;
+  private readonly signal: AbortSignal;
+
+  constructor(inner: IRequestHandler, signal: AbortSignal) {
+    this.inner = inner;
+    this.signal = signal;
+  }
+
+  prepareRequest(options: http.RequestOptions): void {
+    throwIfAborted(this.signal);
+    this.inner.prepareRequest(options);
+  }
+
+  canHandleAuthentication(response: IHttpClientResponse): boolean {
+    return this.inner.canHandleAuthentication(response);
+  }
+
+  handleAuthentication(
+    httpClient: IHttpClient,
+    requestInfo: IRequestInfo,
+    objs: unknown,
+  ): Promise<IHttpClientResponse> {
+    throwIfAborted(this.signal);
+    return this.inner.handleAuthentication(httpClient, requestInfo, objs);
+  }
 }
 
 /**
- * Wrap a `WebApi` so that every SDK client it returns (from
- * `getWorkItemTrackingApi()` and the other `get*Api()` methods) checks the
- * signal before each call.
- * A tool that reads and then writes therefore does not send the write after
- * the client cancels the request or MCP task. A request already in flight
- * still completes.
+ * Return a view of `webApi` whose SDK clients (from `getWorkItemTrackingApi()`
+ * and the other `get*Api()` methods) check the signal before each HTTP
+ * request. A tool that reads and then writes therefore does not send the
+ * write after the client cancels the request or MCP task. A request already
+ * in flight still completes.
+ *
+ * The listed `get*Api()` methods run on `webApi` itself with the guard
+ * handler, so the view shares the cached resource areas of the session
+ * connection. Other methods inherit from `webApi` and use the replaced
+ * `authHandler`, so they are guarded too.
  */
 export function guardWebApiWithSignal(
   webApi: WebApi,
   signal: AbortSignal,
 ): WebApi {
-  return new Proxy(webApi, {
-    get(target, prop) {
-      const value: unknown = Reflect.get(target, prop, target);
-      if (typeof value !== 'function') {
-        return value;
-      }
-      if (typeof prop === 'string' && SDK_CLIENT_GETTER.test(prop)) {
-        return async (...args: unknown[]): Promise<unknown> => {
-          throwIfAborted(signal);
-          const client: unknown = await Reflect.apply(value, target, args);
-          return typeof client === 'object' && client !== null
-            ? guardSdkClient(client, signal)
-            : client;
-        };
-      }
-      return (...args: unknown[]): unknown =>
-        Reflect.apply(value, target, args);
-    },
-  });
+  const guard = new SignalGuardRequestHandler(webApi.authHandler, signal);
+  const guardHandlers = [guard];
+  const guarded: WebApi = Object.create(webApi);
+  guarded.authHandler = guard;
+  guarded.getBuildApi = (serverUrl, handlers) =>
+    webApi.getBuildApi(serverUrl, handlers ?? guardHandlers);
+  guarded.getCoreApi = (serverUrl, handlers) =>
+    webApi.getCoreApi(serverUrl, handlers ?? guardHandlers);
+  guarded.getFileContainerApi = (serverUrl, handlers) =>
+    webApi.getFileContainerApi(serverUrl, handlers ?? guardHandlers);
+  guarded.getGitApi = (serverUrl, handlers) =>
+    webApi.getGitApi(serverUrl, handlers ?? guardHandlers);
+  guarded.getLocationsApi = (serverUrl, handlers) =>
+    webApi.getLocationsApi(serverUrl, handlers ?? guardHandlers);
+  guarded.getPipelinesApi = (serverUrl, handlers) =>
+    webApi.getPipelinesApi(serverUrl, handlers ?? guardHandlers);
+  guarded.getPolicyApi = (serverUrl, handlers) =>
+    webApi.getPolicyApi(serverUrl, handlers ?? guardHandlers);
+  guarded.getTestApi = (serverUrl, handlers) =>
+    webApi.getTestApi(serverUrl, handlers ?? guardHandlers);
+  guarded.getTestPlanApi = (serverUrl, handlers) =>
+    webApi.getTestPlanApi(serverUrl, handlers ?? guardHandlers);
+  guarded.getWikiApi = (serverUrl, handlers) =>
+    webApi.getWikiApi(serverUrl, handlers ?? guardHandlers);
+  guarded.getWorkApi = (serverUrl, handlers) =>
+    webApi.getWorkApi(serverUrl, handlers ?? guardHandlers);
+  guarded.getWorkItemTrackingApi = (serverUrl, handlers) =>
+    webApi.getWorkItemTrackingApi(serverUrl, handlers ?? guardHandlers);
+  return guarded;
 }
 
 /**

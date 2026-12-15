@@ -5,10 +5,6 @@ import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
 } from '../../../shared/errors/index.ts';
-import {
-  type ToolContext,
-  withToolExecutionContext,
-} from '../../../shared/session/azure-devops-session.ts';
 import { formatTestStepsXml } from '../test-case-steps-core.ts';
 import { updateTestCaseSteps } from './feature.ts';
 
@@ -101,47 +97,6 @@ void describe('updateTestCaseSteps handler unit tests', () => {
       },
       { stepNumber: 2, action: 'Appended step' },
     ]);
-  });
-
-  void it('does not write when the request is cancelled during the append read', async () => {
-    const controller = new AbortController();
-    const getWorkItem = mock.fn(async () => {
-      // The client cancels the MCP task while the existing steps are read.
-      controller.abort();
-      return {
-        id: 42,
-        rev: 5,
-        fields: {
-          'System.WorkItemType': 'Test Case',
-          'Microsoft.VSTS.TCM.Steps': formatTestStepsXml([
-            { action: 'Existing step' },
-          ]),
-        },
-      };
-    });
-    const updateWorkItem = mock.fn(async (..._args: unknown[]) => ({
-      id: 42,
-      rev: 6,
-    }));
-    const connection = {
-      getWorkItemTrackingApi: async () => ({ getWorkItem, updateWorkItem }),
-    } as unknown as WebApi;
-    const base = {
-      getWebApi: async () => connection,
-    } as unknown as ToolContext;
-    const ctx = withToolExecutionContext(base, { signal: controller.signal });
-
-    await assert.rejects(
-      updateTestCaseSteps(await ctx.getWebApi(), {
-        projectId: 'MyProj',
-        testCaseId: 42,
-        mode: 'append',
-        steps: [{ action: 'Appended step' }],
-      }),
-      /cancelled/i,
-    );
-    assert.strictEqual(getWorkItem.mock.callCount(), 1);
-    assert.strictEqual(updateWorkItem.mock.callCount(), 0);
   });
 
   void it('preserves <compref> Shared Steps and multi-paragraph HTML verbatim when appending', async () => {

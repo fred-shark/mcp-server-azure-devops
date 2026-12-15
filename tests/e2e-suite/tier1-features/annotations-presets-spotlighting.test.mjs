@@ -218,7 +218,6 @@ describe('Tier 1 — Area 2: Full MCP ToolAnnotations & Workflow Presets (F6, F8
       ['update_pull_request_comment', true],
       ['create_pipeline', false],
       ['rename_pipeline', true],
-      ['update_test_case_steps', true],
     ];
     for (const [name, idempotent] of closedWorldWriteTools) {
       const { annotations } = requireTool(tools, name);
@@ -235,6 +234,25 @@ describe('Tier 1 — Area 2: Full MCP ToolAnnotations & Workflow Presets (F6, F8
       );
       assert.equal(annotations.openWorldHint, false, `${name}.openWorldHint`);
     }
+
+    // `replace` overwrites the existing steps, and a repeated `append` adds
+    // the same steps again.
+    const testCaseSteps = requireTool(tools, 'update_test_case_steps');
+    assert.deepEqual(
+      {
+        readOnlyHint: testCaseSteps.annotations.readOnlyHint,
+        destructiveHint: testCaseSteps.annotations.destructiveHint,
+        idempotentHint: testCaseSteps.annotations.idempotentHint,
+        openWorldHint: testCaseSteps.annotations.openWorldHint,
+      },
+      {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+      'update_test_case_steps annotations',
+    );
 
     const destructiveWriteTools = [
       'create_commit',

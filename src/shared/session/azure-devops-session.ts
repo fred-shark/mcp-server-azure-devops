@@ -1,4 +1,4 @@
-import type { WebApi } from 'azure-devops-node-api';
+import { WebApi } from 'azure-devops-node-api';
 import type { IRequestHandler } from 'azure-devops-node-api/interfaces/common/VsoBaseInterfaces.js';
 import type {
   IHttpClient,
@@ -128,8 +128,8 @@ class SignalGuardRequestHandler implements IRequestHandler {
  *
  * The listed `get*Api()` methods run on `webApi` itself with the guard
  * handler, so the view shares the cached resource areas of the session
- * connection. Other methods inherit from `webApi` and use the replaced
- * `authHandler`, so they are guarded too.
+ * connection. The view itself uses the guard as its `authHandler`, so its
+ * other methods are guarded too.
  */
 export function guardWebApiWithSignal(
   webApi: WebApi,
@@ -137,8 +137,7 @@ export function guardWebApiWithSignal(
 ): WebApi {
   const guard = new SignalGuardRequestHandler(webApi.authHandler, signal);
   const guardHandlers = [guard];
-  const guarded: WebApi = Object.create(webApi);
-  guarded.authHandler = guard;
+  const guarded = new WebApi(webApi.serverUrl, guard, webApi.options);
   guarded.getBuildApi = (serverUrl, handlers) =>
     webApi.getBuildApi(serverUrl, handlers ?? guardHandlers);
   guarded.getCoreApi = (serverUrl, handlers) =>

@@ -295,6 +295,7 @@ void describe('MCP 2025-11-25 server metadata, tool titles, resource_link, loggi
 
   void it('handles logging/setLevel per-session filtering, redacts secrets in notifications/message, and rejects invalid levels', async () => {
     const mockWebApi = {
+      serverUrl: 'https://dev.azure.com/org',
       getCoreApi: mock.fn(() =>
         Promise.resolve({
           getProjects: mock.fn(() =>
